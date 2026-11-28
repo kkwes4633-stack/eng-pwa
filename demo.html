@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>英语学习台 · 英音/美音音源演示</title>
+<style>
+  :root{--ink:#16212c;--muted:#6b7885;--pri:#0F6FB8;--bg:#FBF7EE;--line:#e3e8ed}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+  header{height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+  .title{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .title small{font-weight:600;color:var(--muted);font-size:12px;margin-left:8px}
+  #status{font-size:12px;font-weight:700;color:var(--pri);background:#eaf4fc;
+    border:1px solid #cfe3f4;border-radius:20px;padding:6px 11px;white-space:nowrap}
+  #stage{display:block;width:100%;height:calc(100vh - 56px);border:0;background:var(--bg)}
+  @media (max-width:520px){
+    header{height:auto;min-height:56px;flex-wrap:wrap;padding:8px 12px;gap:6px}
+    .title{width:100%}
+    #stage{height:calc(100vh - 82px)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">英语学习台 · 教材音源演示<small>点「例句」播放，点「英 / 美」切换</small></div>
+  <div id="status">当前：英音 · textbook-uk.mp3</div>
+</header>
+<iframe id="stage" src="index.html" title="英语学习台"></iframe>
+<script>
+(function(){
+  var f=document.getElementById('stage');
+  var status=document.getElementById('status');
+  f.onload=function(){
+    try{
+      f.contentWindow.eval([
+        'S.scope="三下-U5";',
+        'S.view="word";',
+        'var target=WORDS.find(function(x){return x.w==="like";});',
+        'Q={list:[{w:target,isNew:true}],i:0,cur:null,type:"",phase:"q",answered:false,',
+        '   stat:{ok:0,bad:0},wrong:[],count:false};',
+        'document.addEventListener("click",function(){setTimeout(function(){',
+        '  parent.postMessage({accent:accent,src:clipAudio?clipAudio.src.split("/").pop():"none"},"*");',
+        '},60);});',
+        'nextQ();'
+      ].join('\n'));
+    }catch(e){
+      status.textContent='演示初始化失败：'+e.message;
+    }
+  };
+  window.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(!d.accent) return;
+    var name=d.accent==='us'?'美音':'英音';
+    status.textContent='当前：'+name+(d.src&&d.src!=='none'?' · '+d.src:' · 原TTS');
+  });
+})();
+</script>
+</body>
+</html>

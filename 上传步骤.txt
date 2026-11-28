@@ -1,0 +1,53 @@
+GitHub 上传 · 7 类文件（开口页 225 句英美真人音源已内置）
+
+一、建仓库
+1. 打开 github.com，点右上角 + → New repository
+2. Repository name 填 eng
+3. 选 Public（免费）
+4. 点绿色 Create repository
+
+二、上传
+5. 进仓库后点蓝色字 uploading an existing file
+   （或右上角 Add file → Upload files）
+6. 把下面 5 个根文件 + audio 文件夹一起拖进去，放最外层，不要多套一层文件夹：
+     index.html       学习台本体
+     demo.html        演示页（自动定位到音源例句，可直接分享）
+     icon.png         桌面图标（小熊）
+     manifest.json   告诉平板"我是个 App"
+     sw.js            断网也能打开（已升级到 v27）
+     audio/textbook-uk.mp3   教材例句英音
+     audio/textbook-us.mp3   教材例句美音
+     audio/talk/000-uk.mp3 … 224-uk.mp3   开口页 225 句英音（共 225 个）
+     audio/talk/000-us.mp3 … 224-us.mp3   开口页 225 句美音（共 225 个）
+   注意：audio/talk 里共 450 个 mp3，必须整个文件夹一起上传，不要漏。
+7. 点绿色 Commit changes
+
+三、开网页
+8. 仓库上方 Settings → 左边 Pages
+9. Source 选 Deploy from a branch
+10. Branch 选 main，右边选 / (root)，点 Save
+11. 等 1 分钟，刷新页面，最上面会出现你的网址：
+     https://你的用户名.github.io/eng/
+
+四、装到设备上
+12. 手机/平板用浏览器打开这个网址
+13. iPhone/iPad：分享 → 添加到主屏幕
+    安卓：浏览器菜单 → 安装应用 / 添加到主屏幕
+14. 点桌面图标打开：没有地址栏，断网也能用
+15. 开口页每句喇叭旁的「英 / 美」切换现在直接播放真人音源，
+    不依赖手机系统语音包，英美口音一听就能分辨。
+
+三件事别搞错
+· index.html 必须叫这个名字、全小写
+· 5 个根文件在仓库最外层；audio 文件夹与 index.html 同级
+· audio/talk 目录必须完整（450 个 mp3），缺文件对应句子会退回系统朗读
+
+音量与语速
+· 开口页的播放速度滑块同样作用于真人音源；慢速朗读开关也仍然有效
+
+以后改内容
+只要重新上传 index.html 一个文件（Add file → Upload files → Commit），
+手机上重新打开就是新版，孩子的记录不会丢。
+改了音频也要重新上传对应 mp3，并把 sw.js 第一行的 V 数字加 1，
+否则设备上还是旧缓存。新增的 450 个音频会在联网打开时自动缓存到设备，
+之后断网也能切换口音播放。

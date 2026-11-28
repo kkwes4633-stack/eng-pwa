@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "英语学习台 · 馨馨和萌萌",
+  "short_name": "英语学习台",
+  "description": "人教版单词 + 艾宾浩斯曲线 + 开口说，数据存在本机。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#FBF7EE",
+  "theme_color": "#0F6FB8",
+  "icons": [
+    { "src": "./icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+  ]
+}
