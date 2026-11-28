@@ -1,5 +1,5 @@
 /* 英语学习台 · 离线缓存（改了页面就把 V 改一个数字，孩子那边会自动换新版） */
-const V = 'eng-pwa-v31';
+const V = 'eng-pwa-v32';
 const CORE = ['./', './index.html', './manifest.json', './icon.png', './audio/textbook-uk.mp3', './audio/textbook-us.mp3'];
 /* 开口页 225 句英美真人音源：用循环生成路径，避免硬编码 450 条 */
 const TALK_AUDIO = (function(){
