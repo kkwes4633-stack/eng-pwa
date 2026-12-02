@@ -1129,7 +1129,7 @@ buildCFG();
   });
 })();
 
-function blankChild(){return {rec:{}, sess:{}, notes:[]};}
+function blankChild(){return {rec:{}, sess:{}, notes:[], errHist:{}};}
 function defaultKids(){ return [
  {id:"A",name:"馨馨",grade:"四年级",speakN:9,writeN:8,readN:1},
  {id:"B",name:"萌萌",grade:"二年级",speakN:6,writeN:5,readN:1},
@@ -1169,6 +1169,12 @@ function load(){
     if(!k.speakN) k.speakN=g.speakN;
     if(!k.writeN) k.writeN=g.writeN;
     if(k.readN==null) k.readN=1;
+    /* v41 历史错误统计：老存档从 rec 播种 errHist（max 语义，重复加载不重复计入） */
+    if(!k.errHist || typeof k.errHist!=="object" || Array.isArray(k.errHist)) k.errHist={};
+    if(k.rec) Object.keys(k.rec).forEach(key=>{
+      const r=k.rec[key];
+      if(r && (r.w||0)>0 && (k.errHist[key]||0)<r.w) k.errHist[key]=r.w;
+    });
   });
   ensureAdminKid(s);   /* 兼容老存档：自动补上管理员同学「大王」 */
   return s;
@@ -2316,6 +2322,24 @@ function vWordList(){
   const totW=wrong.reduce((a,x)=>a+(recOf(x).w||0),0);
   const maxW=wrong.reduce((a,x)=>Math.max(a,recOf(x).w||0),0);
   const avgW=wrong.length?(totW/wrong.length).toFixed(1):"0";
+  /* v41 历史累计错误统计：凡曾答错过一律计入（含已重学清零、已掌握毕业的词） */
+  const hist=cur().errHist||{};
+  const byKey={}; WORDS.forEach(x=>{ byKey[wkey(x)]=x; });
+  const hlist=Object.keys(hist).filter(k=>hist[k]>0 && byKey[k]).map(k=>({x:byKey[k],n:hist[k]}))
+    .sort((a,b)=>b.n-a.n || String(a.x.w).localeCompare(String(b.x.w)));
+  const hTot=hlist.reduce((a,o)=>a+o.n,0);
+  const hMax=hlist.reduce((a,o)=>Math.max(a,o.n),0);
+  const hGone=hlist.filter(o=>{ const r=recOf(o.x); return !(r && (r.w||0)>0); }).length;
+  const hrows=hlist.slice(0,150).map(o=>{
+    const r=recOf(o.x);
+    const inList=r && (r.w||0)>0;
+    const st=inList?"":"<span class=\"pill\" style=\"background:var(--soft)\">已不在错词本（重学清零或已毕业）</span>";
+    return `<div class="item">
+      <div style="flex:1;min-width:0"><b>${esc(o.x.w)}</b> <span class="sub">${esc(o.x.z)}</span><br>
+      <span class="pill" style="background:var(--soft)">${esc(o.x.s)}</span>
+      <span class="pill" style="background:${o.n>=3?"var(--warn);color:#fff":"var(--soft)"}">累计错 ${o.n} 次</span>${st}</div>
+    </div>`;
+  }).join("");
   const rows=list.slice(0,150).map(x=>{
     const r=recOf(x);
     const st=(r.r||0)>=MASTER_R?"已掌握":(r.l==="bad"?"待复习":"复习中·第 "+((r.r||0)+1)+" 轮");
@@ -2331,6 +2355,23 @@ function vWordList(){
       <button class="btn ghost sm" data-act="word-reset" data-k="${esc(x.k||x.w)}">重学</button>
     </div>`;
   }).join("");
+  const histCard=`
+  <div class="card">
+    <h3><span class="dot"></span>历史累计错误统计</h3>
+    <div class="sub" style="margin-top:8px">与错词本并列的<b>永久累计</b>口径：只要这个词曾经答错过，无论现在是否还在错词本（包括重学清零、掌握毕业），都会计入。其中 ${hGone} 个词已不在上面的错词本里，只出现在这里。</div>
+    <div class="tiles" style="margin-top:12px">
+      <div class="stat"><div class="n">${hlist.length}</div><div class="l">历史错词数</div></div>
+      <div class="stat"><div class="n" style="color:var(--warn)">${hTot}</div><div class="l">累计错误总次数</div></div>
+      <div class="stat"><div class="n">${hMax}</div><div class="l">最高 1 词错</div></div>
+    </div>
+    ${hlist.length?`
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn pri sm" data-act="hist-export">导出统计 CSV</button>
+    </div>
+    <div class="sub" style="margin-top:8px">按累计错次降序列出，最多显示 150 个，导出包含全部。</div>`:""}
+  </div>
+  ${hlist.length?`<div class="card">${hrows}</div>`
+    :`<div class="card"><div class="empty" style="padding:18px 0"><span class="sub">暂无历史错误记录 —— 答错第一个单词后，这里会开始累计。</span></div></div>`}`;
   return `
   <div class="card">
     <h3><span class="dot" style="background:var(--warn)"></span>错词本</h3>
@@ -2356,7 +2397,8 @@ function vWordList(){
       <div style="font-size:34px;margin-bottom:8px">🎉</div>
       <b>还没有错词 —— 到目前全部一次答对，太棒了！</b><br>
       <span class="sub">以后答错的词会自动记到这里：所属单元、错误次数、错因都能看到，方便重点复习。</span>
-    </div></div>`}`;
+    </div></div>`}
+  ${histCard}`;
 }
 function buildScreen(){
   /* 自动分发：体检池取全部未学词，不随查词页的册次筛选变化 */
@@ -2520,6 +2562,25 @@ async function exportWrong(){
   const name="错词本_"+((CFG[c]&&CFG[c].name)||"孩子")+"_"+today()+".csv";
   await shareOrSave([new File([csv],name,{type:"text/csv;charset=utf-8"})], "错词本");
 }
+async function exportErrHist(){
+  /* v41 历史累计错误统计导出：列与页面展示一致（单词/中文/单元/累计错次/当前状态） */
+  const c=cur();
+  const hist=c.errHist||{};
+  const byKey={}; WORDS.forEach(x=>{ byKey[wkey(x)]=x; });
+  const list=Object.keys(hist).filter(k=>hist[k]>0 && byKey[k])
+    .map(k=>({x:byKey[k],n:hist[k]}))
+    .sort((a,b)=>b.n-a.n || String(a.x.w).localeCompare(String(b.x.w)));
+  if(!list.length){ toast("还没有历史错误记录"); return; }
+  const rows=[["单词","音标","词性","中文","单元","累计错误次数","当前状态"]];
+  list.forEach(o=>{
+    const r=recOfC(S.child,o.x)||{};
+    const st=(r.w||0)>0 ? ((r.r||0)>=MASTER_R?"已掌握":(r.l==="bad"?"待复习":"复习中·第 "+((r.r||0)+1)+" 轮")) : "已不在错词本";
+    rows.push([o.x.w, o.x.p==="—"?"":(o.x.p||""), o.x.t||"", o.x.z||"", o.x.s||"", o.n, st]);
+  });
+  const csv="\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n");
+  const name="错误统计_"+((CFG[S.child]&&CFG[S.child].name)||"孩子")+"_"+today()+".csv";
+  await shareOrSave([new File([csv],name,{type:"text/csv;charset=utf-8"})], "历史错误统计");
+}
 function answer(val){
   if(Q.answered) return;
   const w=Q.cur;
@@ -2604,6 +2665,7 @@ function markAnswer(w, right, type, drill){
       r.last=today(); r.lw=0;
     } else {
       r.r=0; r.mv=0; r.last=today(); r.w+=1; r.l="bad"; r.dOk=0;
+      c.errHist=c.errHist||{}; c.errHist[key]=(c.errHist[key]||0)+1;   /* v41 永久累计：重学清零后仍保留 */
       r.why=r.why||{};
       const k=whyOf(type||"");
       r.why[k]=(r.why[k]||0)+1;
@@ -5406,9 +5468,10 @@ document.addEventListener("click", async (e)=>{
   if(act==="word-search"){ const i=document.getElementById("wordSearch"); S.wordQ=i?i.value:""; render(); return; }
   if(act==="word-search-clear"){ S.wordQ=""; render(); return; }
   if(act==="badword-export"){ exportWrong(); return; }
+  if(act==="hist-export"){ exportErrHist(); return; }
   if(act==="word-reset"){
     const k=el.dataset.k;
-    if(!confirm("把「"+k+"」清零重学？这条词的掌握记录会删掉。")) return;
+    if(!confirm("把「"+k+"」清零重学？这条词的掌握记录会删掉（历史错误统计保留）。")) return;
     const c=cur(); c.rec=c.rec||{}; delete c.rec[k]; save(); toast("已重置，下次按新词重新学"); render(); return;
   }
   if(act==="acc"){ toast("已统一使用英音"); return; }
