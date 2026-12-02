@@ -2358,7 +2358,7 @@ function vWordList(){
       <div class="stat"><div class="n" style="color:var(--warn)">${hTot}</div><div class="l">累计错次</div></div>
       <div class="stat"><div class="n">${hMax}</div><div class="l">最高1词错</div></div>
     </div>
-    ${hlist.length?`<div class="sub" style="margin-top:8px">历史统计为<b>永久累计</b>（含已重学清零、已毕业的词）。<button class="btn ghost sm" style="margin-left:6px" data-act="hist-export">导出历史统计</button></div>`:""}
+    ${hlist.length?`<div class="sub" style="margin-top:8px">历史统计为<b>永久累计</b>（含已重学清零、已毕业的词）。<button class="btn ghost sm" style="margin-left:6px" data-act="hist-export">📤 导出历史统计</button></div>`:""}
     ${wrong.length?`
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
       <input class="inp" id="wordSearch" style="flex:1;min-width:160px" placeholder="在错词里搜单词或中文…" value="${esc(S.wordQ||"")}">
