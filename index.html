@@ -1096,12 +1096,12 @@ const TEXTS = {
 /* ==================== 配置 ==================== */
 const CFG = {};                       /* 由 DB.kids 动态生成，支持任意个孩子 */
 const GRADE_DEF = {
- "一年级":{newN:4,speakN:5,writeN:4},
- "二年级":{newN:5,speakN:6,writeN:5},
- "三年级":{newN:6,speakN:7,writeN:6},
- "四年级":{newN:8,speakN:9,writeN:8},
- "五年级":{newN:9,speakN:9,writeN:9},
- "六年级":{newN:10,speakN:10,writeN:10}
+ "一年级":{speakN:5,writeN:4},
+ "二年级":{speakN:6,writeN:5},
+ "三年级":{speakN:7,writeN:6},
+ "四年级":{speakN:9,writeN:8},
+ "五年级":{speakN:9,writeN:9},
+ "六年级":{speakN:10,writeN:10}
 };
 function textsOf(c){ return TEXTS[c] || TEXTS.A; }
 
@@ -1131,9 +1131,9 @@ buildCFG();
 
 function blankChild(){return {rec:{}, sess:{}, notes:[]};}
 function defaultKids(){ return [
- {id:"A",name:"馨馨",grade:"四年级",newN:8,speakN:9,writeN:8,readN:1},
- {id:"B",name:"萌萌",grade:"二年级",newN:5,speakN:6,writeN:5,readN:1},
- {id:"admin",name:"大王",grade:"六年级",newN:10,speakN:10,writeN:10,readN:1,admin:true}
+ {id:"A",name:"馨馨",grade:"四年级",speakN:9,writeN:8,readN:1},
+ {id:"B",name:"萌萌",grade:"二年级",speakN:6,writeN:5,readN:1},
+ {id:"admin",name:"大王",grade:"六年级",speakN:10,writeN:10,readN:1,admin:true}
 ];}
 /* 管理员同学「大王」：老存档也要自动补齐，不覆盖任何原有孩子的数据 */
 function ensureAdminKid(d){
@@ -1141,11 +1141,14 @@ function ensureAdminKid(d){
   if(!Array.isArray(d.kids)) d.kids=[];
   let k=d.kids.find(x=>x.id==="admin");
   if(!k){
-    d.kids.push({id:"admin",name:"大王",grade:"六年级",newN:10,speakN:10,writeN:10,readN:1,admin:true});
+    d.kids.push({id:"admin",name:"大王",grade:"六年级",speakN:10,writeN:10,readN:1,admin:true});
   }else{ k.admin=true; if(!k.name) k.name="大王"; }
   if(!d.admin) d.admin=blankChild();
 }
 function isAdmin(c){ c=c||S.child; return !!(CFG[c] && CFG[c].admin===true); }
+/* v39：新增 newN 已退役，"大孩子"判据统一为年级（四年级及以上上剑桥/雅思双轨） */
+const SENIOR_GRADES=["四年级","五年级","六年级"];
+function isSenior(c){ c=c||S.child; const g=(CFG[c]||{}).grade||""; return SENIOR_GRADES.indexOf(g)>=0; }
 function buildCFG(){
   Object.keys(CFG).forEach(k=>{ delete CFG[k]; });
   (DB.kids||[]).forEach(k=>{ CFG[k.id]=k; });
@@ -1163,7 +1166,6 @@ function load(){
     if(!s[k.id]) s[k.id]=blankChild();
     const g=GRADE_DEF[k.grade]||GRADE_DEF["三年级"];
     if(!k.grade) k.grade="三年级";
-    if(!k.newN) k.newN=g.newN;
     if(!k.speakN) k.speakN=g.speakN;
     if(!k.writeN) k.writeN=g.writeN;
     if(k.readN==null) k.readN=1;
@@ -1388,7 +1390,7 @@ function dayLog(f){ try{ const m=(DB[S.child].log||{})[today()]||{}; return m[f]
 function rwCount(){ const s=sessionOf(today()); return Math.max((s.wr||0),dayLog("wr")); }
 function rdCount(){ const s=sessionOf(today()); return Math.max((s.rd||0),dayLog("rd")); }
 /* 背单词"今日完成"= 完整做完一轮（含末尾错词回炉），点两下不算 */
-/* 每个年级的"过关词数"：等于该年级每日新词量（一/二年级少、五六年级多） */
+/* v39：每日新词统一由自动分发决定（AUTO_NEW_N=6），不再按年级分档；年级只影响开口/拼写句数 */
 function wordQuota(c){ return AUTO_NEW_N; }   /* 自动分发：每天固定 6 个新词 */
 /* 今日背单词完成 = 做完一整轮，或今日答对词数达到本年级配额 */
 /* 开口"今日完成"= 说满本年级该说的句数（馨馨9 / 萌萌6） */
@@ -2829,7 +2831,7 @@ function vSpeak(){
     </div>
     </div>
   </details>
-  ${CFG[S.child].newN>=8?topicCard():""}`;
+  ${isSenior()?topicCard():""}`;
 }
 function topicCard(){
   const tpc=TOPICS[ti()%TOPICS.length];
@@ -3342,7 +3344,7 @@ function vNCE(){
   </details>`;
 }
 function vPlan(){
-  if(!CFG[S.child] || CFG[S.child].newN<8){
+  if(!CFG[S.child] || !isSenior()){
     return `
     <div class="card">
       <h3><span class="dot"></span>这一页是给大孩子的路线</h3>
@@ -3658,7 +3660,7 @@ function vHome(){
   const GO={背单词:"开始单词",开口:"开始开口",读写:"开始读写"};
 const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }catch(e){ return ""; } })();
   const needB = !lastB || daysBetween(lastB, today())>=3;
-  const minTip = (CFG[c]&&CFG[c].newN>=8) ? "约 45 分钟 · 3 件事" : "约 15 分钟，先旧词再新词";
+  const minTip = isSenior(c) ? "约 45 分钟 · 3 件事" : "约 15 分钟，先旧词再新词";
 
   return `
   <div class="card hero">
@@ -3694,7 +3696,7 @@ const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }cat
     <div class="heroBot">
       <button class="btn pri wide" data-act="go" data-v="${left[0]?left[0].go:"word"}">${left[0]?("继续"+left[0].t):"再背一轮单词"}</button>
       <button class="btn ${s.done?"ok":(pend?"ghost":"pri")} wide sm" style="margin-top:10px" data-act="checkin">${s.done?"今天已打卡 ✓":(pend?"打卡（差："+items.filter(x=>!x.ok).map(x=>x.t).join("、")+"）":"完成打卡")}</button>
-      ${(CFG[c]&&CFG[c].newN>=8)?`<button class="btn ghost wide sm" style="margin-top:10px" data-act="go" data-v="plan">新概念 · 五步练一课 →</button>`:""}
+      ${isSenior(c)?`<button class="btn ghost wide sm" style="margin-top:10px" data-act="go" data-v="plan">新概念 · 五步练一课 →</button>`:""}
     </div>
   </div>
 
@@ -3782,7 +3784,7 @@ const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }cat
       <div class="stat"><div class="n">${st.best}</div><div class="l">最长连续</div></div>
       <div class="stat"><div class="n">${st.n+st.r}</div><div class="l">累计练词次</div></div>
       <div class="stat"><div class="n">${st.sp+st.rt+st.tp}</div><div class="l">累计开口</div></div>
-      <div class="stat"><div class="n">${(CFG[c]&&CFG[c].newN>=8)?Math.round(st.planMin/60)+"h":st.wrong}</div><div class="l">${(CFG[c]&&CFG[c].newN>=8)?"进阶累计":"错词挂着"}</div></div>
+      <div class="stat"><div class="n">${isSenior(c)?Math.round(st.planMin/60)+"h":st.wrong}</div><div class="l">${isSenior(c)?"进阶累计":"错词挂着"}</div></div>
     </div>
   </div>
 
@@ -4083,7 +4085,7 @@ function dayPerf(c){
   const done=threeDoneToday(c) && tasks.every(Boolean);
   const t0=Number(s.t0)||0, end=Number(s.end)||0;
   const mins=(t0&&end)?Math.max(1,Math.round((end-t0)/60000)):null;
-  const target=C.newN>=8?45:15;
+  const target=isSenior(c)?45:15;
   const fast=mins!=null && mins<=Math.round(target*2/3);
   const complete=done?50:Math.round(nt*50/3);
   const accPts=acc==null?0:Math.round(acc*30/100);
@@ -5160,7 +5162,7 @@ function addKidFlow(){
 function doAddKid(name, grade){
   const cfg=GRADE_DEF[grade]||GRADE_DEF["三年级"];
   const id=nextKidId();
-  DB.kids.push({id, name, grade, newN:cfg.newN, speakN:cfg.speakN, writeN:cfg.writeN, readN:1});
+  DB.kids.push({id, name, grade, speakN:cfg.speakN, writeN:cfg.writeN, readN:1});
   DB[id]=blankChild(); buildCFG();
   switchToChild(id); save(); closeModal(); render(); toast("已添加 "+name+"，进度单独算");
 }
