@@ -2709,21 +2709,23 @@ function curScene(){
   const wk = Math.floor((Date.now()-new Date(new Date().getFullYear(),0,1)) / (7*86400000));
   return SCENES[wk % SCENES.length];
 }
-function talkIdx(){
-  const c=cur();
-  if(typeof c.talk==="number") return c.talk%TALK.length;
-  const d=Math.floor((new Date(today()+"T00:00:00").getTime())/86400000);
-  return d%TALK.length;
+/* talkIdx 已并入系统分发（autoTalkSel），旧的手动持久化课号仅存于 c.talk 供录音记录回看 */
+/* ==================== 开口页选课：系统分发 ====================
+   与背单词完全同一分发基准（autoDayNo）：第 N 天自动派第 N 课（15 课一循环，
+   第二遍起当复习）。当天可手动改选，仅当天生效，跨天自动回到系统派课。 */
+function autoTalkSel(c){
+  return (autoDayNo(c)-1) % TALK.length;
 }
-/* ==================== 开口页选课：按天单选 ====================
-   规则：默认不预选；今天可改选别的课；同一课重复点只提示、不写数据；
-   记录按日期存放，跨天自动失效，所以明天一定能重新选。 */
 function talkPickRec(){
   const c=cur(); const p=c && c.talkPick;
   if(p && p.d===today() && Number.isInteger(p.i) && p.i>=0 && p.i<TALK.length) return p;
   return null;
 }
-function talkSel(){ const p=talkPickRec(); return p?p.i:-1; }
+function talkSel(){
+  const p=talkPickRec();
+  if(p) return p.i;          /* 当天手动改选优先 */
+  return autoTalkSel();      /* 默认：系统分发，与背单词同一天数基准 */
+}
 function talkPickLabel(i){
   const t=TALK[i]; if(!t) return "";
   const b=t.u.split(" ")[0], lesson=(t.u.split(" ").slice(1).join(" ")||"");
@@ -2742,6 +2744,7 @@ function vSpeak(){
   const TXT=textsOf(S.child)[0];
   const s=sessionOf(today());
   const sel=talkSel();
+  const picked=talkPickRec();
   const card=sel>=0?TALK[sel]:null;
   /* 课本原句打底：A 取 6 句课本 + 2 句换词 + 1 句延伸 = 9；B 只取前 6 句课本 */
   const rows = card ? (C.speakN>=9
@@ -2764,7 +2767,7 @@ function vSpeak(){
       <div class="ring" style="--p:${rows.length?Math.round(said*100/rows.length):0}"><i>${said}</i></div>
       <div style="flex:1">
         <div style="font-weight:700">今天已录 ${said} / ${rows.length} 句</div>
-        <div class="sub">${card?("今天已选 · "+esc(card.u)+" · "+esc(card.t)):"今天还没选课 · 在下面选一课开始"}</div>
+        <div class="sub">${card?(picked?("今天已手动改选 · "+esc(card.u)+" · "+esc(card.t)):("系统已自动派课（第 "+autoDayNo()+" 天）· "+esc(card.u)+" · "+esc(card.t))):"今天还没选课 · 在下面选一课开始"}</div>
       </div>
     </div>
     <div class="talkctl">
@@ -2779,10 +2782,10 @@ function vSpeak(){
   </div>
 
   <details class="more" id="talkPickBox">
-    <summary><span>选一课${card?" · 今天已选："+esc(TALK[sel].u+" · "+TALK[sel].t):" · 今天还没选"}</span><span class="sub">${card?"点开改选":"点开选课"}</span></summary>
+    <summary><span>选一课${card?(picked?" · 已手动改选："+esc(TALK[sel].u+" · "+TALK[sel].t):" · 系统已派："+esc(TALK[sel].u+" · "+TALK[sel].t)):" · 今天还没选"}</span><span class="sub">点开改选</span></summary>
     <div class="body">
-      <div class="sub" style="margin-bottom:4px">单选，默认不预选。点册名展开，再点任意一课；也可以按上面的「上一课 / 下一课」按顺序推进。三上到六下八册都能直接选。</div>
-      <div class="sub" style="margin-bottom:8px;background:var(--tint-neutral);border-radius:10px;padding:8px 10px">今天的课明天会自动清空，可以重新选；同一天重复点同一课只会提示，不会记新数据；点别的课可以改选。</div>
+      <div class="sub" style="margin-bottom:4px">每天由<b>系统自动派课</b>（与背单词同一分发基准：第 N 天派第 N 课，15 课一循环，第二遍起当复习）。点册名展开可改选任意一课，也可以按「上一课 / 下一课」换。</div>
+      <div class="sub" style="margin-bottom:8px;background:var(--tint-neutral);border-radius:10px;padding:8px 10px">改选只对今天生效，明天自动回到系统派课；重复点同一课只会提示；改选不影响背单词的分发进度。</div>
       ${talkBooks().map(([b,ids])=>`<details class="more"><summary><span>${b}</span><span class="sub">${ids.length} 课${ids.indexOf(sel)>=0?" · 今天选的是这册":""}</span></summary><div class="body"><div class="talkpick">${ids.map(i=>`<button class="btn ${i===sel?"pri":"ghost"} sm" data-act="talk-pick" data-i="${i}">${i===sel?"✓ 今天已选 · ":""}${esc(TALK[i].u+" · "+TALK[i].t)}</button>`).join("")}</div></div></details>`).join("")}
     </div>
   </details>
@@ -5522,7 +5525,7 @@ document.addEventListener("click", async (e)=>{
   }
   if(act==="talk-prev"||act==="talk-next"){
     const d=el.dataset.act==="talk-next"?1:-1;
-    const base=talkSel()>=0?talkSel():(talkIdx()%TALK.length);
+    const base=talkSel();
     const ni=((base+d)%TALK.length+TALK.length)%TALK.length;
     const p=talkPickRec();
     if(p && p.i===ni){ toast("今天已经是这一课了，明天可以重新选"); return; }
