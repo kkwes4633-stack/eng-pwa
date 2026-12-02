@@ -2218,12 +2218,11 @@ function vWord(){
     ${recListHtml("word")}`;
   }
   if(!Q.cur){
-    const due=Math.min(reviewCap(),dueWords().length), fresh=newWords(CFG[S.child].newN).length;
+    const due=Math.min(reviewCap(),dueWords().length), fresh=newWords(wordQuota()).length;
     return `
-    ${scopeBar()}
     <div class="card">
       <h3><span class="dot"></span>单词练习</h3>
-      <div class="sub">今天有 <b>${due}</b> 个旧词到期，<b>${fresh}</b> 个新词可以学。</div>
+      <div class="sub">今天有 <b>${due}</b> 个旧词到期，<b>${fresh}</b> 个新词可以学。任务由系统按记忆曲线自动派发，<b>不需要选册次</b>。</div>
       <div class="sub" style="margin-top:6px">同一个词会换着问三种方式（认词 → 听音 → 拼写）；答错的词这一轮末尾还会再问一遍，选错时就按错因重问。每道题都可以点「🎤 跟读单词」，系统按时长、音量、识别准确率自动评分。</div>
       <button class="btn pri wide" style="margin-top:16px" data-act="quiz-start">开始这一轮</button>
       <button class="btn ghost wide sm" style="margin-top:10px" data-act="go" data-v="wordlist">查词 / 看全部单词 →</button>
@@ -2271,7 +2270,6 @@ function vWord(){
   }
 
   return `
-  ${scopeBar()}
   <div class="card" style="padding-bottom:12px">
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div class="sub">第 ${p} 题</div>
@@ -2325,6 +2323,7 @@ function vWordList(){
       <button class="btn ghost sm" data-act="word-search-clear">清除</button>
     </div>
     <div class="sub" style="margin-top:8px">当前范围 ${S.scope==="all"?"全部册次":esc(S.scope)} · 显示 ${list.length} 条${q?"（匹配 "+list.length+"）":""}</div>
+    <div class="sub" style="margin-top:4px">这里的册次筛选<b>只用于查词浏览</b>；每天的单词任务由系统按记忆曲线自动派发，不受这里影响。</div>
   </div>
   <div class="card">${rows||`<div class="empty">没有匹配的单词</div>`}</div>`;
 }
@@ -2337,7 +2336,8 @@ function scopeBar(){
   </div>`;
 }
 function buildScreen(){
-  const pool = WORDS.filter(x=>matchScope(x) && isNew(x));
+  /* 自动分发：体检池取全部未学词，不随查词页的册次筛选变化 */
+  const pool = WORDS.filter(x=>isNew(x));
   return shuffle(pool).slice(0,40);
 }
 function screenAnswer(yes){
@@ -2392,13 +2392,12 @@ function vScreen(){
     </div>`;
   }
   if(SCR.phase==="idle" || !SCR.cur){
-    const left = WORDS.filter(x=>matchScope(x) && isNew(x)).length;
+    const left = WORDS.filter(x=>isNew(x)).length;
     const due = dueWords().length;
     const st = statsOf(c);
     const bk = bookStats(c);
     const allMas = Object.keys(bk).reduce((a,k)=>a+bk[k].mas,0);
     return `
-    ${scopeBar()}
     <div class="card">
       <h3><span class="dot"></span>这是词库体检，不是考试</h3>
       <div class="sub">一屏一个词，只问一句：眼熟吗？认识就点"认识"，不熟就点"不认识"。不拼写、不答题，一个词 3 秒。</div>
@@ -2537,7 +2536,8 @@ function checkSpell(){
 function whyOf(type){ return type==="spell" ? "拼写" : (type==="audio" ? "听音" : "词义"); }
 function whyStats(){
   const acc={"拼写":0,"听音":0,"词义":0};
-  WORDS.filter(matchScope).forEach(x=>{
+  /* 自动分发：错因统计全局汇总，不随查词页的册次筛选变化 */
+  WORDS.forEach(x=>{
     const r=recOf(x); if(!r||!r.why) return;
     Object.keys(r.why).forEach(k=>{ if(acc[k]!==undefined) acc[k]+=r.why[k]; });
   });
@@ -2550,7 +2550,8 @@ function startDrill(pool, label){
   nextQ();
 }
 function drillWhy(cat){
-  const pool = WORDS.filter(x=>matchScope(x) && x.w && (()=>{ const r=recOf(x); return r && r.why && r.why[cat]>0; })())
+  /* 自动分发：错因专项取全部错词，不随查词页的册次筛选变化 */
+  const pool = WORDS.filter(x=>x.w && (()=>{ const r=recOf(x); return r && r.why && r.why[cat]>0; })())
     .sort((a,b)=>{ const ra=recOf(a), rb=recOf(b); return rb.why[cat]-ra.why[cat]; }).slice(0,15);
   startDrill(pool, cat+"专项");
 }
@@ -2587,8 +2588,9 @@ function markAnswer(w, right, type, drill){
 
 /* ==================== 视图：听（听写） ==================== */
 function buildListen(){
-  const due=dueWords(), fresh=newWords(CFG[S.child].newN);
-  const all=WORDS.filter(x=>matchScope(x));
+  /* 自动分发：听模块全局取到期词+新词，不随查词页的册次筛选变化 */
+  const due=dueWords(), fresh=newWords(wordQuota());
+  const all=WORDS.filter(x=>isNew(x));
   const pool = shuffle(due.concat(fresh).length? due.concat(fresh) : all).slice(0,8);
   return pool;
 }
@@ -2972,8 +2974,9 @@ function vRead(){
 /* ==================== 视图：写 ==================== */
 function buildWrite(){
   const c=cur();
-  const todayWords=WORDS.filter(x=>matchScope(x)).filter(x=>{ const r=c.rec[x.k||x.w]; return r && r.last===today(); });
-  const base = todayWords.length? todayWords : newWords(CFG[S.child].newN);
+  /* 自动分发：写模块取今天学过的全部词，不随查词页的册次筛选变化 */
+  const todayWords=WORDS.filter(x=>{ const r=c.rec[x.k||x.w]; return r && r.last===today(); });
+  const base = todayWords.length? todayWords : newWords(wordQuota());
   return shuffle(base).slice(0, CFG[S.child].writeN);
 }
 function vWrite(){
