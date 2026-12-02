@@ -1110,6 +1110,12 @@ try{ localStorage.removeItem("eng_accent"); }catch(e){}
 let DB = load();
 migrateRecKeys();   /* 旧存档中按词形存的记录迁移到唯一键 */
 buildCFG();
+/* 自动分发：为每个孩子补起始日（首次启用当天），已有存档不覆盖任何学习记录 */
+(function(){
+  (DB.kids||[]).forEach(function(k){
+    const d=DB[k.id]; if(d && !d.autoStart) d.autoStart=todayStr();
+  });
+})();
 
 function blankChild(){return {rec:{}, sess:{}, notes:[]};}
 function defaultKids(){ return [
@@ -1188,6 +1194,37 @@ function todayStr(d){ d=d||new Date(); const p=n=>String(n).padStart(2,"0"); ret
 function addDays(s,n){ const d=new Date(s+"T00:00:00"); d.setDate(d.getDate()+n); return todayStr(d); }
 function daysBetween(a,b){ return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/86400000); }
 function today(){ return todayStr(); }
+
+/* ==================== 自动分发引擎 v34 ==================== */
+/* 依据：人脑记忆法 / 遗忘曲线 / 艾宾浩斯排程
+   新词按册次+单元全局顺序每天 6 个；复习走系统真实到期表（答错自动回炉），
+   按"错次优先 + 逾期最久优先"排序，确保关键记忆节点优先处理。 */
+const AUTO_NEW_N = 6;               /* 每日新词数（清单口径） */
+const AUTO_REVIEW_CAP = 48;         /* 复习上限，覆盖清单峰值 42 */
+function autoStartOf(c){
+  c = c || S.child;
+  const d = DB[c];
+  if(!d) return today();
+  if(!d.autoStart){ d.autoStart = today(); try{ save(); }catch(e){} }
+  return d.autoStart;
+}
+function autoDayNo(c){
+  c = c || S.child;
+  return Math.max(1, daysBetween(autoStartOf(c), today()) + 1);
+}
+function autoProgress(c){
+  c = c || S.child;
+  const learned = WORDS.filter(x=>{ const r=recOf(x); return r && r.last; }).length;
+  return {learned:learned, total:WORDS.length, day:autoDayNo(c)};
+}
+/* 到期词排序：错次多的优先；错次相同按到期日从早到晚（逾期久的优先） */
+function dueSort(a,b){
+  const ra=recOf(a)||{}, rb=recOf(b)||{};
+  const wa=ra.w||0, wb=rb.w||0;
+  if(wa!==wb) return wb-wa;
+  const da=nextDue(ra)||"9999", db=nextDue(rb)||"9999";
+  return da<db ? -1 : (da>db ? 1 : 0);
+}
 function cur(){ return DB[S.child]; }
 function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),1900); }
 function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -1200,7 +1237,7 @@ const MASTER_R=7;
 const MAINT=[30,60,120];   /* 掌握后的低频维护间隔 */
 function recOf(w){ return (cur().rec||{})[wkey(w)] || null; }
 /* P0：复习产能随年级动态；到期词积压超过上限时暂停发新词，先清账 */
-function reviewCap(){ const C=CFG[S.child]||{}; return Math.max(12,(C.newN||8)*3); }
+function reviewCap(){ return AUTO_REVIEW_CAP; }
 function nextDue(rec){
   if(!rec||!rec.last) return null;
   if(rec.r>=MASTER_R){                      // 七轮全过 → 转低频维护，不再退出
@@ -1214,18 +1251,22 @@ function isMastered(w){ const r=recOf(w); return !!(r && r.r>=MASTER_R); }
 function isNew(w){ const r=recOf(w); return !r || !r.last; }
 function dueWords(){
   const t=today();
-  return WORDS.filter(x=>matchScope(x)).filter(x=>{
+  /* 自动分发：到期词全局取，不受册次筛选影响；册次只用于查词浏览 */
+  return WORDS.filter(x=>{
     const r=recOf(x); if(!r||!r.last) return false;
     return nextDue(r) <= t;
-  });
+  }).sort(dueSort);
 }
 function newWords(target){
   const learned = sessionOf(today()).n || 0;
-  let left = Math.max(0, (target||0) - learned);
-  if(dueWords().length > reviewCap()) left = 0;   /* 积压时暂停新词，避免间隔表被冲垮 */
+  let left = Math.max(0, (target||AUTO_NEW_N) - learned);
+  /* 积压时不完全停发（否则会永久卡住、后续册永远学不到），降为保底 2 个；
+     复习队列仍优先清账，新词排在复习之后。 */
+  if(dueWords().length > reviewCap()) left = Math.min(left, 2);
   const ord={}; scopesOf().forEach((s,i)=>{ ord[s]=i; });
   const uOf=x=>{ const m=String(x.s||"").match(/U(\d+)/); return m?+m[1]:0; };
-  return WORDS.filter(x=>isNew(x) && matchScope(x))
+  /* 自动分发：按册次+单元全局顺序取前 N 个未学词，不随册次筛选变化 */
+  return WORDS.filter(x=>isNew(x))
               .sort((a,b)=>(ord[bookOf(a)]-ord[bookOf(b)]) || (uOf(a)-uOf(b)))
               .slice(0, left);
 }
@@ -1260,7 +1301,7 @@ function rwCount(){ const s=sessionOf(today()); return Math.max((s.wr||0),dayLog
 function rdCount(){ const s=sessionOf(today()); return Math.max((s.rd||0),dayLog("rd")); }
 /* 背单词"今日完成"= 完整做完一轮（含末尾错词回炉），点两下不算 */
 /* 每个年级的"过关词数"：等于该年级每日新词量（一/二年级少、五六年级多） */
-function wordQuota(c){ const C=CFG[c||S.child]||{}; return C.newN||8; }
+function wordQuota(c){ return AUTO_NEW_N; }   /* 自动分发：每天固定 6 个新词 */
 /* 今日背单词完成 = 做完一整轮，或今日答对词数达到本年级配额 */
 /* 开口"今日完成"= 说满本年级该说的句数（馨馨9 / 萌萌6） */
 function saidCount(){ const ps=sessionOf(today()).ps||[]; return ps.length; }
@@ -1975,15 +2016,15 @@ function streakOf(c){
 
 /* ==================== 视图：单词 ==================== */
 function buildQueue(){
-  const C=CFG[S.child];
   const due = dueWords();
-  const fresh = newWords(C.newN);
+  const fresh = newWords(AUTO_NEW_N);
   const items = [];
-  shuffle(due).slice(0,reviewCap()).forEach(w=>items.push({w, isNew:false}));
+  /* 自动分发：到期词已按"错次+逾期"排序，直接取，不再随机洗牌 */
+  due.slice(0,reviewCap()).forEach(w=>items.push({w, isNew:false}));
   fresh.forEach(w=>items.push({w, isNew:true}));
   if(!items.length){
     // 没有到期词、今天新词也学完了 → 用今天学过的词做巩固轮（不快进进度）
-    const tw = WORDS.filter(x=>matchScope(x)).filter(x=>{ const r=recOf(x); return r && r.last===today(); });
+    const tw = WORDS.filter(x=>{ const r=recOf(x); return r && r.last===today(); });
     shuffle(tw).slice(0,15).forEach(w=>items.push({w, isNew:false, drill:true}));
   }
   return items;
@@ -3514,6 +3555,7 @@ const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }cat
             <span class="chip ${streak>0?"on":""}">连续 ${streak} 天</span>
             <span class="chip">Lv${levelOf(c).cur.n} ${esc(levelOf(c).cur.t)} · 会 ${st.mastered} 词</span>
             <span class="chip">待复习 ${due}</span>
+            <span class="chip">分发第 ${autoDayNo(c)} 天 · 新词 ${s.n||0}/${AUTO_NEW_N}</span>
             <span class="chip">${minTip}</span>
             <span class="chip ${dayP.superT?"on":""}">今日 ${dayP.score} 分</span>
           </div>
@@ -3565,6 +3607,14 @@ const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }cat
 
   <div class="card">
     <h3><span class="dot"></span>成绩单 · ${esc(kidName(c))}</h3>
+    <div class="card" style="margin:10px 0;padding:12px 14px;background:linear-gradient(135deg,#f0f6ff,#f8fbff)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="flex:1;min-width:150px"><b style="font-size:14px">自动分发 · 第 ${autoDayNo(c)} 天</b>
+          <div class="sub" style="margin-top:2px">按记忆节点每天派 6 个新词，到期词按错次和逾期排序。不用选册，按下面的清单做就行。</div></div>
+        <button class="btn ghost sm" data-act="go" data-v="word">看今天的任务 →</button>
+      </div>
+      <div class="sub" style="margin-top:6px">新词 ${s.n||0}/${AUTO_NEW_N} · 待复习 ${due} · 已学 ${autoProgress(c).learned}/${WORDS.length} 词</div>
+    </div>
     <div class="tiles">
       <div class="stat"><div class="n" style="color:var(--ok)">${st.mastered}</div><div class="l">已掌握</div></div>
       <button class="stat" data-act="go" data-v="due" style="border:0;font:inherit;cursor:pointer;width:100%"><div class="n" style="color:var(--warn)">${due}</div><div class="l">待复习 ›</div></button>
