@@ -1,13 +1,10 @@
 /* 英语学习台 · 离线缓存（改了页面就把 V 改一个数字，孩子那边会自动换新版） */
-const V = 'eng-pwa-v32';
-const CORE = ['./', './index.html', './manifest.json', './icon.png', './audio/textbook-uk.mp3', './audio/textbook-us.mp3'];
-/* 开口页 225 句英美真人音源：用循环生成路径，避免硬编码 450 条 */
+const V = 'eng-pwa-v33';
+const CORE = ['./', './index.html', './manifest.json', './icon.png', './audio/textbook-uk.mp3'];
+/* 开口页 225 句英音真人音源：只缓存英音 */
 const TALK_AUDIO = (function(){
   const a=[];
-  for(let i=0;i<225;i++){
-    const n=String(i).padStart(3,'0');
-    a.push('./audio/talk/'+n+'-uk.mp3', './audio/talk/'+n+'-us.mp3');
-  }
+  for(let i=0;i<225;i++) a.push('./audio/talk/'+String(i).padStart(3,'0')+'-uk.mp3');
   return a;
 })();
 
@@ -15,7 +12,7 @@ self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(V);
     await Promise.all(CORE.map(u => c.add(u).catch(() => {})));
-    /* 音频批量较大，分批预缓存，避免一次性 450 个请求把安装拖住 */
+    /* 音频批量较大，分批预缓存，避免一次性 225 个请求把安装拖住 */
     for(let i=0;i<TALK_AUDIO.length;i+=30){
       await Promise.all(TALK_AUDIO.slice(i,i+30).map(u => c.add(u).catch(() => {})));
     }
@@ -69,9 +66,9 @@ self.addEventListener('fetch', e => {
         try {
           const buf = await hit.arrayBuffer();
           const m = /bytes=(\d+)-(\d*)/.exec(r.headers.get('range')||'');
-          const st = m ? parseInt(m[1],10) : 0;
-          const en = (m && m[2]) ? parseInt(m[2],10) : buf.byteLength-1;
-          const slice = buf.slice(st, Math.min(en, buf.byteLength-1));
+          const st = Math.min(m ? parseInt(m[1],10) : 0, buf.byteLength-1);
+          const en = (m && m[2]) ? Math.min(parseInt(m[2],10), buf.byteLength-1) : buf.byteLength-1;
+          const slice = buf.slice(st, en+1);
           return new Response(slice, { status:206, headers:{
             'Content-Type': hit.headers.get('Content-Type')||'audio/mpeg',
             'Content-Range': 'bytes '+st+'-'+(st+slice.byteLength-1)+'/'+buf.byteLength,

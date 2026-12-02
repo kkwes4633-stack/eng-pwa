@@ -214,7 +214,7 @@ details.more .body{border-top:1px solid var(--line);padding-top:12px}
 .item .when{color:var(--muted);flex:0 0 auto}
 .stars{color:#C9D4DE;font-size:17px;letter-spacing:1px;cursor:pointer}
 .stars b{color:var(--acc);font-weight:400}
-/* 开口页：课程选择 / 速度条 / 按钮大小 / 喇叭旁口音开关 */
+/* 开口页：课程选择 / 速度条 / 按钮大小 / 喇叭（统一英音） */
 .talkpick{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .talkpick .btn{white-space:nowrap;font-size:12.5px;padding:7px 10px}
 .talkctl{display:grid;gap:8px;margin-top:12px;padding:12px;border-radius:12px;background:var(--soft)}
@@ -1104,10 +1104,9 @@ const PWD_KEY="eng_parent_pwd";
 const REC_KEY="eng_pwd_rec";          /* 密码恢复码，纸质备份 */
 const EMAIL_KEY="eng_parent_email";   /* 家长邮箱，只做提示，不发验证码 */
 const LASTSAVE="eng_last_save_at";
-const K_ACCENT="eng_accent";        /* 教材音源口音：uk=英音(默认) / us=美音 */
 const K_RECTIP="eng_rec_save_tip_week"; /* 录音保存提醒：每周只提醒一次 */
-let accent="uk";
-try{ if(localStorage.getItem(K_ACCENT)==="us") accent="us"; }catch(e){}
+const accent="uk";   /* 统一英音；清掉旧版残留的美音设置 */
+try{ localStorage.removeItem("eng_accent"); }catch(e){}
 let DB = load();
 migrateRecKeys();   /* 旧存档中按词形存的记录迁移到唯一键 */
 buildCFG();
@@ -1279,8 +1278,8 @@ function wordDoneToday(c){
   return (s.qd||0)>0 || (s.n||0)>=wordQuota(c);
 }
 
-/* ==================== 教材音源：英音 / 美音 ==================== */
-/* 教材音频索引：规范化文本 → 音频编号（开口页全部 225 句，英美双音源） */
+/* ==================== 教材音源：英音 ==================== */
+/* 教材音频索引：规范化文本 → 音频编号（开口页全部 225 句，统一英音） */
 const TALK_CLIP={"what's this":"000",
 "this is my bag":"001",
 "i have a ruler":"002",
@@ -1506,12 +1505,9 @@ const TALK_CLIP={"what's this":"000",
 "next time i want to go to":"222",
 "how was your weekend":"223",
 "great just a little tired":"224"};
-const CLIP_MAP={
-  /* 原教材真人音源优先；其余句子按索引取 talk 目录里的英美音 */
-  "i like apples":{uk:"./audio/textbook-uk.mp3",us:"./audio/textbook-us.mp3"}
-};
-Object.keys(TALK_CLIP).forEach(function(k){ if(!CLIP_MAP[k]){ var n=TALK_CLIP[k]; CLIP_MAP[k]={uk:"./audio/talk/"+n+"-uk.mp3",us:"./audio/talk/"+n+"-us.mp3"}; } });
-let clipAudio=null;
+const CLIP_MAP={ "i like apples":"./audio/textbook-uk.mp3" };
+Object.keys(TALK_CLIP).forEach(function(k){ CLIP_MAP[k]="./audio/talk/"+TALK_CLIP[k]+"-uk.mp3"; });
+let clipAudio=null, clipToken=0, audioUnlocked=false;
 let lastSay={text:"",rate:0.92,clip:false};
 function normClipKey(s){
   return String(s||"").toLowerCase().replace(/[^a-z0-9\s']/g," ").replace(/\s+/g," ").trim();
@@ -1519,25 +1515,53 @@ function normClipKey(s){
 function resolveClip(text){
   return CLIP_MAP[normClipKey(text)] || null;
 }
-function setAccent(a){
-  accent=(a==="us")?"us":"uk";
-  try{ localStorage.setItem(K_ACCENT,accent); }catch(e){}
-  document.querySelectorAll("[data-acc]").forEach(b=>b.classList.toggle("on",b.dataset.acc===accent));
+/* iOS 首次必须在真实手势里播一次媒体，否则后面 new Audio().play() 会静默失败 */
+function unlockAudio(){
+  if(audioUnlocked) return;
+  audioUnlocked=true;
+  try{
+    const a=new Audio("data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+    a.volume=0.01;
+    const p=a.play(); if(p&&p.then) p.then(()=>{a.pause();a.currentTime=0;}).catch(()=>{});
+  }catch(e){}
+}
+document.addEventListener("pointerdown",unlockAudio,{capture:true,passive:true});
+document.addEventListener("touchstart",unlockAudio,{capture:true,passive:true});
+/* 复用同一个 Audio 元素：第二次点同一句不必重新建对象、重新握手 */
+function getClipAudio(){
+  if(!clipAudio){
+    clipAudio=new Audio();
+    clipAudio.preload="auto";
+    clipAudio.setAttribute("playsinline","");
+  }
+  return clipAudio;
 }
 function playClip(src,rate,text,clipRate){
-  if(clipAudio){ try{ clipAudio.pause(); }catch(e){} clipAudio=null; }
-  try{ speechSynthesis.cancel(); }catch(e){}
-  clipAudio=new Audio(src);
-  clipAudio.playbackRate=Math.max(0.45,(typeof rate==="number"?rate:0.92)*(S.slow?0.82:1)*(typeof clipRate==="number"?clipRate:1));
-  const fallback=function(){ lastSay.clip=false; sayTTS(text,rate); };
-  clipAudio.onerror=fallback;
-  const p=clipAudio.play();
-  if(p && p.catch) p.catch(fallback);
+  const token=(++clipToken);
+  try{ stopTTS(); }catch(e){}
+  const a=getClipAudio();
+  try{ a.pause(); }catch(e){}
+  a.onerror=null;
+  /* 同一句重复点：不重置 src，直接从头播已缓存的音频，最快出声 */
+  try{
+    if(a.getAttribute("src")!==src){ a.src=src; a.load(); }
+    else { a.currentTime=0; }
+  }catch(e){ a.src=src; }
+  try{ a.playbackRate=Math.max(0.45,(typeof rate==="number"?rate:0.92)*(S.slow?0.82:1)*(typeof clipRate==="number"?clipRate:1)); }catch(e){}
+  const fallback=function(){
+    if(token!==clipToken) return;
+    lastSay.clip=false;
+    sayTTS(text,rate,true);
+  };
+  a.onerror=fallback;
+  try{
+    const p=a.play();
+    if(p && p.catch) p.catch(fallback);
+  }catch(e){ fallback(); }
 }
-function accentSwitch(text){
-  if(!resolveClip(text)) return "";
-  return `<span class="accsw"><button type="button" data-act="acc" data-acc="uk" class="${accent==="uk"?"on":""}">英</button><button type="button" data-act="acc" data-acc="us" class="${accent==="us"?"on":""}">美</button></span>`;
-}
+/* 美音开关已移除：统一英音，调用点保留空实现避免旧模板报错 */
+function accentSwitch(text){ return ""; }
+function setAccent(a){ accent="uk"; }
 function exampleBtn(text){
   if(!resolveClip(text)) return "";
   return `<button type="button" class="accsw ex" data-act="say" data-t="${esc(text)}">例句</button>`;
@@ -1548,16 +1572,11 @@ let VOICES=[];
 function loadVoices(){ try{ VOICES=speechSynthesis.getVoices()||[]; }catch(e){ VOICES=[]; } }
 if(window.speechSynthesis){ loadVoices(); speechSynthesis.onvoiceschanged=loadVoices; }
 function pickVoice(a){
-  /* 按当前口音挑语音：美音优先 en-US，英音优先 en-GB；真人音源只覆盖少数句，其余靠这里区分口音 */
+  /* 统一英音：优先 en-GB；没有英包就退回任意英语语音，绝不静音 */
   if(!VOICES.length){ loadVoices(); }
-  const want=(a||accent)==="us"?"us":"gb";
   const en = VOICES.filter(v=>/^en[-_]?(US|GB|AU|IN)?/i.test(v.lang||""));
-  const isUS=v=>/en[-_]?US/i.test(v.lang||"")||/US|American|Samantha|Alex|Google US English/i.test(v.name||"");
   const isGB=v=>/en[-_]?GB/i.test(v.lang||"")||/GB|UK|British|Karen|Moira|Daniel|Google UK English/i.test(v.name||"");
-  const hit=en.find(want==="us"?isUS:isGB);
-  if(hit) return hit;
-  /* 没有匹配口音的语音包时，退回任一英语语音，绝不静音 */
-  return en.find(v=>/Samantha|Karen|Moira|Alex|Google US English|Microsoft (.*)English/i.test(v.name||"")) || en[0] || null;
+  return en.find(isGB) || en[0] || null;
 }
 /* 朗读：慢速默认开（孩子更容易听清）；找不到英语语音包时提醒一次 */
 function say(text, rate, clipRate){
@@ -1565,31 +1584,40 @@ function say(text, rate, clipRate){
   const clip=resolveClip(text);
   if(clip){
     lastSay={text:text,rate:rate,clip:true,clipRate:clipRate};
-    playClip(clip[accent],rate,text,clipRate);
+    playClip(clip,rate,text,clipRate);
     return;
   }
   lastSay={text:text,rate:rate,clip:false};
   sayTTS(text,rate);
 }
-function sayTTS(text, rate){
+let ttsGen=0, ttsTimer=null;
+function stopTTS(){
+  if(!window.speechSynthesis) return;
+  try{ speechSynthesis.cancel(); }catch(e){}
+}
+function sayTTS(text, rate, fromFallback){
   if(!text) return;
   if(!window.speechSynthesis){ toast("这台设备不支持朗读，可先用点读笔或手机"); return; }
-  try{
-    speechSynthesis.cancel();
-    const base=(typeof rate==="number"?rate:0.92);
-    const v=pickVoice(accent);
-    if(!v && !S._voiceWarn){ S._voiceWarn=1; toast("这台设备没装英语语音，声音会有点怪：手机设置里装一个 English (US/GB) 语音包就清楚了"); }
-    /* 长句按逗号断开，一句一句念，孩子更容易跟上 */
-    const parts=(S.slow && text.length>34 && text.indexOf(", ")>0) ? text.split(", ") : [text];
-    parts.forEach(part=>{
-      const u=new SpeechSynthesisUtterance(part);
-      /* 口音跟随当前选择：美音 en-US，英音 en-GB，与真人音源切换口径一致 */
-      u.lang=(accent==="us"?"en-US":"en-GB"); u.pitch=1; u.volume=1;
-      u.rate=Math.max(0.45, base * (S.slow?0.82:1));
-      if(v) u.voice=v;
-      speechSynthesis.speak(u);
-    });
-  }catch(e){ toast("朗读失败，请检查设备音量"); }
+  const gen=(++ttsGen);
+  stopTTS();
+  /* Safari/iOS: cancel() 后同帧 speak() 会把句子丢掉，隔一帧再念 */
+  clearTimeout(ttsTimer);
+  ttsTimer=setTimeout(function(){
+    if(gen!==ttsGen) return;
+    try{
+      const base=(typeof rate==="number"?rate:0.92);
+      const v=pickVoice();
+      if(!v && !S._voiceWarn){ S._voiceWarn=1; toast("这台设备没装英语语音：装一个 English (UK) 语音包会更清楚"); }
+      const parts=(S.slow && text.length>34 && text.indexOf(", ")>0) ? text.split(", ") : [text];
+      parts.forEach(part=>{
+        const u=new SpeechSynthesisUtterance(part);
+        u.lang="en-GB"; u.pitch=1; u.volume=1;
+        u.rate=Math.max(0.45, base * (S.slow?0.82:1));
+        if(v) u.voice=v;
+        speechSynthesis.speak(u);
+      });
+    }catch(e){ toast("朗读失败，请检查设备音量"); }
+  }, 90);
 }
 
 /* ==================== 录音 ==================== */
@@ -1628,7 +1656,7 @@ function srStart(){
   if(!srSupported()) return;
   try{
     const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
-    SR_OBJ=new Ctor(); SR_OBJ.lang="en-US"; SR_OBJ.continuous=true; SR_OBJ.interimResults=true;
+    SR_OBJ=new Ctor(); SR_OBJ.lang="en-GB"; SR_OBJ.continuous=true; SR_OBJ.interimResults=true;
     SR_OBJ.onresult=e=>{
       let t="";
       for(let i=0;i<e.results.length;i++) t+=e.results[i][0].transcript+" ";
@@ -1926,6 +1954,9 @@ function pop(){
 /* 修复：重命名为 praiseSpeak，避免被游戏内同名 praise() 覆盖导致语音夸奖失效 */
 function praiseSpeak(txt){
   if(!soundOn() || !window.speechSynthesis) return;
+  /* 真人音或英文朗读正在播，别掐断它——这是"点了没声音"的常见原因 */
+  if(clipAudio && !clipAudio.paused && !clipAudio.ended) return;
+  if(window.speechSynthesis.speaking) return;
   try{
     const u=new SpeechSynthesisUtterance(txt);
     u.lang="zh-CN"; u.rate=1.05; u.pitch=1.1;
@@ -1987,7 +2018,7 @@ function nextQ(){
     const r=(rec.r||0)%3;
     Q.type = r===0 ? "audio" : (r===1 ? "spell" : "mean");
   }
-  if(Q.type==="audio"){ setTimeout(()=>say(Q.cur.w, 0.85), 260); }
+  if(Q.type==="audio"){ say(Q.cur.w, 0.85); }
   render();
 }
 function bookOf(x){ return String((x&&x.s)||"").split("-")[0]; }
@@ -2485,7 +2516,7 @@ function nextListen(){
   if(LQ._t){ clearTimeout(LQ._t); LQ._t=null; }
   LQ.i++;
   if(LQ.i>=LQ.list.length){ LQ.phase="done"; }
-  else { LQ.cur=LQ.list[LQ.i]; LQ.answered=false; LQ._fb=""; setTimeout(()=>say(LQ.cur.e,0.78),200); }
+  else { LQ.cur=LQ.list[LQ.i]; LQ.answered=false; LQ._fb=""; say(LQ.cur.e,0.78); }
   render();
 }
 function checkDictate(){
@@ -2612,11 +2643,10 @@ function vSpeak(){
           <b style="font-size:15px">${esc(x[1])}</b>
         </span>
         <button class="btn ghost sm talkSayBtn" style="${sayStyle}" data-act="say-talk" data-t="${esc(x[1])}">🔊</button>
-        <button class="talkAcc ${accent==="us"?"on":""}" data-act="acc-talk" title="点一下切换英音/美音（真人音源生效）">${accent==="uk"?"英":"美"}</button>
         ${(()=>{const recNow=MR&&CUR_REC_CTX&&CUR_REC_CTX.si===i&&CUR_REC_CTX.talk===talkSel();
           return `<button class="btn ${recNow?"bad":done?"ok":"pri"} sm talkRecBtn" style="${recStyle}" data-act="sp-rec" data-i="${i}" data-t="${esc(x[1])}"${done&&!recNow?" disabled":""}>${recNow?"停止":done?"✓ 已录":"🎤 录音"}</button>`;})()}
       </div>`;    }).join(""):'<div class="empty">先在上面选一课，句子和录音按钮就会出现在这里。</div>'}
-    <div class="sub" style="margin-top:12px">念不顺就先点 🔊 跟两遍再录。录过的句子当天锁定，点「已录」只提示、不再重录；想重录就在下面「录音记录」里删掉那条，句子会解锁，第二天也会自动解锁。太短、太轻、念错句都会提示重录，不扣进度。喇叭旁「英 / 美」可切换发音。</div>
+    <div class="sub" style="margin-top:12px">念不顺就先点 🔊 跟两遍再录。录过的句子当天锁定，点「已录」只提示、不再重录；想重录就在下面「录音记录」里删掉那条，句子会解锁，第二天也会自动解锁。太短、太轻、念错句都会提示重录，不扣进度。喇叭统一播放英音，点一下立刻出声。</div>
   </div>
 
   ${recListHtml("speak")}
@@ -3258,7 +3288,7 @@ function vPlan(){
   </div>`;
 }
 
-const UI_KEYS=[BNAME,BLOGO,KHIDE,PWD_KEY,REC_KEY,EMAIL_KEY,BAKEVERY,LASTKID,K_ACCENT,K_RECTIP,FACEK,LMODE,SND,HAP];
+const UI_KEYS=[BNAME,BLOGO,KHIDE,PWD_KEY,REC_KEY,EMAIL_KEY,BAKEVERY,LASTKID,K_RECTIP,FACEK,LMODE,SND,HAP];
 function uiSettingsPack(){ const o={}; UI_KEYS.forEach(k=>{ try{ const v=localStorage.getItem(k); if(v!==null) o[k]=v; }catch(e){} }); return o; }
 function applyUiSettings(o){ if(!o) return; UI_KEYS.forEach(k=>{ try{ if(o[k]!==undefined) localStorage.setItem(k,o[k]); }catch(e){} }); }
 function preRestoreSnapshot(){
@@ -5202,13 +5232,7 @@ document.addEventListener("click", async (e)=>{
     if(!confirm("把「"+k+"」清零重学？这条词的掌握记录会删掉。")) return;
     const c=cur(); c.rec=c.rec||{}; delete c.rec[k]; save(); toast("已重置，下次按新词重新学"); render(); return;
   }
-  if(act==="acc"){
-    setAccent(el.dataset.acc);
-    /* 真人音源和系统朗读都要立刻重播，否则切了口音没反应，孩子以为坏了 */
-    if(lastSay.text) say(lastSay.text,lastSay.rate,lastSay.clipRate);
-    else toast(accent==="us"?"已切到美音":"已切到英音");
-    return;
-  }
+  if(act==="acc"){ toast("已统一使用英音"); return; }
   if(act==="say"){ say(el.dataset.t, 0.88); return; }
   if(act==="say-slow"){ say(el.dataset.t, 0.6); return; }
   if(act==="say-fast"){ say(el.dataset.t, 1.0); return; }
@@ -5235,7 +5259,7 @@ document.addEventListener("click", async (e)=>{
     const {item}=nceCur();
     /* 按句子长短排队，长句不会被下一句打断（原来固定 2.6 秒，长句会被截断） */
     let at=0;
-    item.e.forEach((x)=>{ setTimeout(()=>say(x,0.85), at); at+=Math.max(1900, String(x).length*90+520); });
+    item.e.forEach((x)=>{ if(at===0) say(x,0.85); else setTimeout(()=>say(x,0.85), at); at+=Math.max(1900, String(x).length*90+520); });
     NQ.plays++;
     if(NQ.plays>=3){ nqNext("耳朵这一关过了"); } else { render(); }
     return;
@@ -5346,11 +5370,7 @@ document.addEventListener("click", async (e)=>{
     return;
   }
   if(act==="say-talk"){ say(el.dataset.t, S.voiceRate, S.playRate); return; }
-  if(act==="acc-talk"){
-    setAccent(accent==="uk"?"us":"uk");
-    el.textContent=accent==="uk"?"英":"美"; el.classList.toggle("on",accent==="us");
-    toast(accent==="us"?"已切到美音":"已切到英音"); return;
-  }
+  if(act==="acc-talk"){ toast("已统一使用英音"); return; }
   if(act==="sp-ok"){
     const i=Number(el.dataset.i), s0=sessionOf(today());
     const key=String(talkSel())+":"+i;
@@ -5407,7 +5427,7 @@ document.addEventListener("click", async (e)=>{
   if(act==="listen-start"){
     const list=buildListen();
     LQ={list:list,i:0,cur:list[0]||null,phase:list.length?"q":"done",answered:false,stat:{ok:0,bad:0}};
-    if(LQ.cur) setTimeout(()=>say(LQ.cur.e,0.78),200);
+    if(LQ.cur) say(LQ.cur.e,0.78);
     render(); return;
   }
   if(act==="check-dictate"){ checkDictate(); return; }
