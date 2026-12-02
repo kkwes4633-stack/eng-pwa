@@ -1363,7 +1363,7 @@ function scopesOf(){
   const ord=["三上","三下","四上(新)","四下(新)","五上(新)","五下(新)","六上","六下"];
   return set.sort((x,y)=>{ const a=ord.indexOf(x), b=ord.indexOf(y); return (a<0?99:a)-(b<0?99:b); });
 }
-function matchScope(x){ return S.scope==="all" || x.s.indexOf(S.scope)===0; }
+/* 册次筛选已随手动选课移除（v36/v37 自动分发），仅保留 scopesOf 用于派词排序 */
 function sessionOf(date, c){
   c=c||S.child; const s=DB[c].sess[date];
   return s || {n:0,r:0,qc:0,qd:0,ok:0,bad:0,sp:0,rt:0,tp:0,rd:0,wr:0,sy:0,dy:0,ps:[],done:false};
@@ -2225,7 +2225,7 @@ function vWord(){
       <div class="sub">今天有 <b>${due}</b> 个旧词到期，<b>${fresh}</b> 个新词可以学。任务由系统按记忆曲线自动派发，<b>不需要选册次</b>。</div>
       <div class="sub" style="margin-top:6px">同一个词会换着问三种方式（认词 → 听音 → 拼写）；答错的词这一轮末尾还会再问一遍，选错时就按错因重问。每道题都可以点「🎤 跟读单词」，系统按时长、音量、识别准确率自动评分。</div>
       <button class="btn pri wide" style="margin-top:16px" data-act="quiz-start">开始这一轮</button>
-      <button class="btn ghost wide sm" style="margin-top:10px" data-act="go" data-v="wordlist">查词 / 看全部单词 →</button>
+      <button class="btn ghost wide sm" style="margin-top:10px" data-act="go" data-v="wordlist">错词本 / 看打错的单词 →</button>
       <button class="btn ghost wide sm" style="margin-top:10px" data-act="go" data-v="screen">第一次用？先做词库体检（40 个词，3 分钟）</button>
     </div>
     ${whyCard()}
@@ -2299,41 +2299,58 @@ function whyCard(){
   </div>`;
 }
 function vWordList(){
+  /* 错词本：只列打错过的词（累计错次>0），按错次降序，再看单元、轮次、错因 */
   const q=String(S.wordQ||"").trim().toLowerCase();
-  const all=WORDS.filter(x=>matchScope(x));
-  const list=(q?all.filter(x=>[x.w,x.z,x.e,x.p].some(v=>String(v||"").toLowerCase().indexOf(q)>=0)):all).slice(0,150);
-  const rows=list.map(x=>{
+  const wrong=WORDS.filter(x=>{ const r=recOf(x); return r && (r.w||0)>0; });
+  const hit=x=>[x.w,x.z,x.e,x.p].some(v=>String(v||"").toLowerCase().indexOf(q)>=0);
+  const list=(q?wrong.filter(hit):wrong.slice()).sort((a,b)=>{
+    const ra=recOf(a), rb=recOf(b);
+    return (rb.w||0)-(ra.w||0) || String(a.s||"").localeCompare(String(b.s||"")) || String(a.w).localeCompare(String(b.w));
+  });
+  const todayT=today();
+  const nBad=wrong.filter(x=>{ const r=recOf(x); return r.l==="bad"; }).length;
+  const nToday=wrong.filter(x=>{ const r=recOf(x); return r.last===todayT && r.l==="bad"; }).length;
+  const nMas=wrong.filter(x=>{ const r=recOf(x); return (r.r||0)>=MASTER_R; }).length;
+  const rows=list.slice(0,150).map(x=>{
     const r=recOf(x);
-    const st=!r||!r.last?"未学":(r.l==="bad"?"错词":((r.r||0)>=MASTER_R?"已掌握":"第 "+((r.r||0)+1)+" 轮"));
+    const st=(r.r||0)>=MASTER_R?"已掌握":(r.l==="bad"?"待复习":"复习中·第 "+((r.r||0)+1)+" 轮");
+    const why=r.why?Object.keys(r.why).filter(k=>r.why[k]>0).sort((a,b)=>r.why[b]-r.why[a]).map(k=>k+"×"+r.why[k]).join(" · "):"";
     return `<div class="item" style="align-items:flex-start">
       <div style="flex:1;min-width:0"><b>${esc(x.w)}</b> <span class="sub">${esc(x.p)} ${esc(x.t)}</span><br>
-      <span class="sub">${esc(x.z)}</span>${x.e?`<br><span class="sub">${esc(x.e)}</span>`:""}<br>
-      <span class="sub">${esc(x.s)} · ${st}</span></div>
+      <span class="sub">${esc(x.z)}</span><br>
+      <span class="pill" style="background:var(--soft)">${esc(x.s)}</span>
+      <span class="pill" style="background:var(--warn);color:#fff">错 ${r.w||0} 次</span>
+      <span class="pill" style="background:var(--soft)">${st}</span>
+      ${why?`<br><span class="sub">错因：${esc(why)}</span>`:""}</div>
       <button class="btn ghost sm" data-act="say" data-t="${esc(x.w)}">🔊</button>
       <button class="btn ghost sm" data-act="word-reset" data-k="${esc(x.k||x.w)}">重学</button>
     </div>`;
   }).join("");
-  return `${scopeBar()}
+  return `
   <div class="card">
-    <h3><span class="dot"></span>词表 / 查词</h3>
-    <div class="sub">按单词、中文或例句搜索；「重学」会清掉这个词的掌握记录，下次按新词重新学。</div>
-    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-      <input class="inp" id="wordSearch" style="flex:1;min-width:160px" placeholder="输入单词或中文…" value="${esc(S.wordQ||"")}">
+    <h3><span class="dot" style="background:var(--warn)"></span>错词本</h3>
+    <div class="sub">只列打错过的词：所属单元、累计错误次数、当前轮次和错因一目了然。答对会按记忆曲线排期复习；错因专项里连续答对 2 次就从错词毕业。</div>
+    <div class="tiles" style="margin-top:12px">
+      <div class="stat"><div class="n" style="color:var(--warn)">${wrong.length}</div><div class="l">错词总数</div></div>
+      <div class="stat"><div class="n">${nBad}</div><div class="l">待复习</div></div>
+      <div class="stat"><div class="n">${nToday}</div><div class="l">今天答错</div></div>
+      <div class="stat"><div class="n" style="color:var(--ok)">${nMas}</div><div class="l">已掌握</div></div>
+    </div>
+    ${wrong.length?`
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <input class="inp" id="wordSearch" style="flex:1;min-width:160px" placeholder="在错词里搜单词或中文…" value="${esc(S.wordQ||"")}">
       <button class="btn pri sm" data-act="word-search">搜索</button>
       <button class="btn ghost sm" data-act="word-search-clear">清除</button>
+      <button class="btn ghost sm" data-act="badword-export">导出 CSV</button>
     </div>
-    <div class="sub" style="margin-top:8px">当前范围 ${S.scope==="all"?"全部册次":esc(S.scope)} · 显示 ${list.length} 条${q?"（匹配 "+list.length+"）":""}</div>
-    <div class="sub" style="margin-top:4px">这里的册次筛选<b>只用于查词浏览</b>；每天的单词任务由系统按记忆曲线自动派发，不受这里影响。</div>
+    <div class="sub" style="margin-top:8px">列出 ${list.length} 个错词${q?"（按搜索匹配）":""}${list.length>150?"；页面最多显示 150 个，导出包含全部":""}。「重学」会清掉这个词的记录，下次按新词重新学。</div>`:""}
   </div>
-  <div class="card">${rows||`<div class="empty">没有匹配的单词</div>`}</div>`;
-}
-function scopeBar(){
-  const list=scopesOf();
-  if(!list.length) return "";
-  return `<div class="scopes" style="margin-top:12px">
-    <button class="sp ${S.scope==="all"?"on":""}" data-act="scope" data-s="all">全部 ${WORDS.length}</button>
-    ${list.map(k=>`<button class="sp ${S.scope===k?"on":""}" data-act="scope" data-s="${esc(k)}">${esc(k)}</button>`).join("")}
-  </div>`;
+  ${wrong.length?`<div class="card">${rows||`<div class="empty">错词里没有匹配「${esc(q)}」的单词</div>`}</div>`
+    :`<div class="card"><div class="empty" style="padding:22px 0">
+      <div style="font-size:34px;margin-bottom:8px">🎉</div>
+      <b>还没有错词 —— 到目前全部一次答对，太棒了！</b><br>
+      <span class="sub">以后答错的词会自动记到这里：所属单元、错误次数、错因都能看到，方便重点复习。</span>
+    </div></div>`}`;
 }
 function buildScreen(){
   /* 自动分发：体检池取全部未学词，不随查词页的册次筛选变化 */
@@ -2466,7 +2483,7 @@ function recentBad(){
     <div class="sub" style="margin-bottom:8px">这里只统计每册挂着的错词；发音、逐词练习和整册练习都在「今日」看板，不在单词页重复。</div>
     ${order.map(b=>{
       const n=map[b]||0;
-      return `<div class="item badBook ${S.scope===b?"on":""}">
+      return `<div class="item badBook">
         <span class="pill" style="min-width:78px;text-align:center;${n?"background:var(--tint-warn);color:#9A5B00":""}">${esc(b)}</span>
         <span style="flex:1;min-width:0"><div class="bar"><i style="width:${Math.round(n*100/mx)}%;${n?"":"opacity:.18"}"></i></div></span>
         <b style="min-width:38px;text-align:right;${n?"color:var(--bad)":"color:var(--mut)"}">${n} 个</b>
@@ -2479,16 +2496,23 @@ function wrongWordsOf(c){
 }
 function csvCell(v){ v=String(v==null?"":v); return '"'+v.replace(/"/g,'""')+'"'; }
 async function exportWrong(){
-  const c=S.child, list=wrongWordsOf(c);
-  if(!list.length){ toast("现在没有挂着的错词，很干净"); return; }
-  const rows=[["单词","音标","词性","中文","例句","单元","答错次数"]];
+  /* 错词本导出：全部打错过的词（含已毕业的），按错次降序；iPad 走分享存文件 */
+  const c=S.child;
+  const list=WORDS.filter(x=>{ const r=recOfC(c,x); return r && (r.w||0)>0; }).sort((a,b)=>{
+    const ra=recOfC(c,a)||{}, rb=recOfC(c,b)||{};
+    return (rb.w||0)-(ra.w||0) || String(a.s||"").localeCompare(String(b.s||"")) || String(a.w).localeCompare(String(b.w));
+  });
+  if(!list.length){ toast("现在没有错词，很干净"); return; }
+  const rows=[["单词","音标","词性","中文","例句","单元","错误次数","当前轮次","状态","最近作答","错因"]];
   list.forEach(x=>{
     const r=recOfC(c,x)||{};
-    rows.push([x.w, x.p==="—"?"":(x.p||""), x.t||"", x.z||"", x.e||"", x.s||"", (r.w||0)]);
+    const st=(r.r||0)>=MASTER_R?"已掌握":(r.l==="bad"?"待复习":"复习中·第 "+((r.r||0)+1)+" 轮");
+    const why=r.why?Object.keys(r.why).filter(k=>r.why[k]>0).sort((p,q)=>r.why[q]-r.why[p]).map(k=>k+"x"+r.why[k]).join("/"):"";
+    rows.push([x.w, x.p==="—"?"":(x.p||""), x.t||"", x.z||"", x.e||"", x.s||"", (r.w||0), (r.r||0), st, r.last||"", why]);
   });
   const csv="\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n");
-  const name="错词_"+((CFG[c]&&CFG[c].name)||"孩子")+"_"+today()+".csv";
-  await shareOrSave([new File([csv],name,{type:"text/csv;charset=utf-8"})], "错词表");
+  const name="错词本_"+((CFG[c]&&CFG[c].name)||"孩子")+"_"+today()+".csv";
+  await shareOrSave([new File([csv],name,{type:"text/csv;charset=utf-8"})], "错词本");
 }
 function answer(val){
   if(Q.answered) return;
@@ -5370,14 +5394,9 @@ document.addEventListener("click", async (e)=>{
     setTimeout(()=>{ const el=document.getElementById("gameCard"); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); else toast("先做完今天三件事，小游戏就开门"); },80);
     return;
   }
-  if(act==="scope"){
-    S.scope=el.dataset.s;
-    Q={list:[],i:0,cur:null,type:"",phase:"q",answered:false,stat:{ok:0,bad:0}};
-    SCR={list:[],i:0,cur:null,phase:"idle",stat:{yes:0,no:0}}; LQ={list:[],i:0,cur:null,phase:"q"}; WQ={list:[],i:0,cur:null,phase:"q"};
-    render(); return;
-  }
   if(act==="word-search"){ const i=document.getElementById("wordSearch"); S.wordQ=i?i.value:""; render(); return; }
   if(act==="word-search-clear"){ S.wordQ=""; render(); return; }
+  if(act==="badword-export"){ exportWrong(); return; }
   if(act==="word-reset"){
     const k=el.dataset.k;
     if(!confirm("把「"+k+"」清零重学？这条词的掌握记录会删掉。")) return;
