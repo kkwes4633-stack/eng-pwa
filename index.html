@@ -2313,6 +2313,9 @@ function vWordList(){
   const nBad=wrong.filter(x=>{ const r=recOf(x); return r.l==="bad"; }).length;
   const nToday=wrong.filter(x=>{ const r=recOf(x); return r.last===todayT && r.l==="bad"; }).length;
   const nMas=wrong.filter(x=>{ const r=recOf(x); return (r.r||0)>=MASTER_R; }).length;
+  const totW=wrong.reduce((a,x)=>a+(recOf(x).w||0),0);
+  const maxW=wrong.reduce((a,x)=>Math.max(a,recOf(x).w||0),0);
+  const avgW=wrong.length?(totW/wrong.length).toFixed(1):"0";
   const rows=list.slice(0,150).map(x=>{
     const r=recOf(x);
     const st=(r.r||0)>=MASTER_R?"已掌握":(r.l==="bad"?"待复习":"复习中·第 "+((r.r||0)+1)+" 轮");
@@ -2321,8 +2324,8 @@ function vWordList(){
       <div style="flex:1;min-width:0"><b>${esc(x.w)}</b> <span class="sub">${esc(x.p)} ${esc(x.t)}</span><br>
       <span class="sub">${esc(x.z)}</span><br>
       <span class="pill" style="background:var(--soft)">${esc(x.s)}</span>
-      <span class="pill" style="background:var(--warn);color:#fff">错 ${r.w||0} 次</span>
       <span class="pill" style="background:var(--soft)">${st}</span>
+      <span class="pill" style="background:${(r.w||0)>=3?"var(--warn);color:#fff":"var(--soft)"}">累计错 ${r.w||0} 次</span>
       ${why?`<br><span class="sub">错因：${esc(why)}</span>`:""}</div>
       <button class="btn ghost sm" data-act="say" data-t="${esc(x.w)}">🔊</button>
       <button class="btn ghost sm" data-act="word-reset" data-k="${esc(x.k||x.w)}">重学</button>
@@ -2331,7 +2334,8 @@ function vWordList(){
   return `
   <div class="card">
     <h3><span class="dot" style="background:var(--warn)"></span>错词本</h3>
-    <div class="sub">只列打错过的词：所属单元、累计错误次数、当前轮次和错因一目了然。答对会按记忆曲线排期复习；错因专项里连续答对 2 次就从错词毕业。</div>
+    <div class="sub" style="margin-top:8px">只列打错过的词：所属单元、当前状态，状态后显示<b>累计错误次数</b>（错 ≥3 次标红，方便找"难词"）。答对会按记忆曲线排期复习；错因专项里连续答对 2 次就从错词毕业。</div>
+    <div class="sub" style="margin-top:4px">合理性分析：共错 ${totW} 次 · 平均每词错 ${avgW} 次 · 最高 1 词错 ${maxW} 次${wrong.length?"（错次高但已掌握的词多半是拼写难，可单独默写几遍）":""}</div>
     <div class="tiles" style="margin-top:12px">
       <div class="stat"><div class="n" style="color:var(--warn)">${wrong.length}</div><div class="l">错词总数</div></div>
       <div class="stat"><div class="n">${nBad}</div><div class="l">待复习</div></div>
