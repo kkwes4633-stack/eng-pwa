@@ -411,6 +411,18 @@ h4.sc{margin:18px 0 8px;font-size:14px;color:var(--muted);font-weight:700;letter
 .dayPerfTag{display:inline-block;margin-top:10px;padding:5px 10px;border-radius:999px;background:color-mix(in srgb,var(--warn) 13%,#fff);color:#8A5A00;font-size:12px;font-weight:900}
 .dayClaimed{margin-top:10px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,var(--ok) 10%,#fff);color:var(--okink);font-size:13px;font-weight:800}
 .dayHint{margin-top:10px;font-size:12.5px;line-height:1.6;color:var(--mut)}
+/* v35 每日任务链 */
+.chainCard{margin-top:12px}
+.chainSteps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px}
+.chainStep{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;padding:10px 4px 8px;border-radius:13px;border:1px solid var(--line);background:var(--card2,#fff);color:var(--mut);cursor:pointer;font:inherit;text-align:center}
+.chainStep:disabled{opacity:.55;cursor:default}
+.chainStep.ok{border-color:color-mix(in srgb,var(--ok) 45%,#fff);background:color-mix(in srgb,var(--ok) 9%,#fff);color:var(--okink)}
+.chainStep .chainNo{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--line);color:var(--mut);font-size:12px;font-weight:900}
+.chainStep.ok .chainNo{background:var(--ok);color:#fff}
+.chainStep b{font-size:12px;font-weight:800;white-space:nowrap}
+.chainStep small{font-size:10px;line-height:1.25;white-space:normal;word-break:break-all}
+@media(max-width:420px){.chainSteps{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.chainStep{padding:8px 2px 6px}.chainStep b{font-size:11px}.chainStep small{font-size:9px}}
+
 
 .celCheck{width:64px;height:64px;border-radius:50%;background:color-mix(in srgb,var(--ok) 14%,#fff);display:grid;place-items:center;margin:6px auto 4px;animation:celPop .55s cubic-bezier(.2,.8,.2,1) both}
 .celCheck svg{width:38px;height:38px}
@@ -1217,6 +1229,82 @@ function autoProgress(c){
   const learned = WORDS.filter(x=>{ const r=recOf(x); return r && r.last; }).length;
   return {learned:learned, total:WORDS.length, day:autoDayNo(c)};
 }
+
+/* ==================== 统一奖励引擎 v35 ====================
+   任务链：① 自动分发 → ② 三件事打卡 → ③ 闯关 → ④ 每日宝箱；隐藏重奖为成就加奖。
+   规则统一：所有门槛走 rewardGate，所有星星走 awardStars，所有领取写 rewards[date] 账本。
+   管理员为试玩账号，仅豁免「分发/三件事/一天一关」门槛，领取仍按天一次。 */
+function dispatchNeed(c){
+  c=c||S.child;
+  return dueWords().length>reviewCap() ? 2 : AUTO_NEW_N;   /* 积压保底，与 newWords() 一致 */
+}
+function dispatchDone(c){
+  c=c||S.child; const s=sessionOf(today(),c);
+  if(s.done) return true;                                   /* 兼容：今天已打卡 */
+  return (s.n||0)>=dispatchNeed(c) && (s.qd||0)>0;          /* 新词达标 且 跑完一轮复习 */
+}
+function rewardBook(c){
+  c=c||S.child; DB[c].rewards=DB[c].rewards||{};
+  return DB[c].rewards[today()] || (DB[c].rewards[today()]={
+    d:today(), stars:0, log:[], dispatch:null, three:null, game:null, chest:null, bonus:null
+  });
+}
+function markChain(c,step,meta){
+  c=c||S.child; const b=rewardBook(c);
+  b[step]=Object.assign({at:Date.now()},meta||{}); save(); return b;
+}
+function awardStars(c,n,src,meta){
+  c=c||S.child; n=Number(n)||0;
+  if(!n) return Number(((DB[c]||{}).game||{}).stars)||0;
+  const D=DB[c]; D.game=D.game||{};
+  D.game.stars=(Number(D.game.stars)||0)+n;                 /* read-modify-write：不再被旧快照覆盖 */
+  const b=rewardBook(c);
+  b.stars=(b.stars||0)+n;
+  b.log.push(Object.assign({src:src,n:n,at:Date.now()},meta||{}));
+  save(); return D.game.stars;
+}
+function gameDoneFor(c){ c=c||S.child; return (((DB[c]||{}).game||{}).d||"")===today(); }
+function chestDoneFor(c){ c=c||S.child; return (((DB[c]||{}).chest||{}).d||"")===today(); }
+function chainStatus(c){
+  c=c||S.child;
+  return {
+    dispatch: dispatchDone(c),
+    three: threeDoneToday(c),
+    game: gameDoneFor(c),
+    chest: chestDoneFor(c),
+    bonus: !!((DB[c].dayReward||{})[today()]),
+    superT: dayPerf(c).superT
+  };
+}
+function rewardGate(kind,c){
+  c=c||S.child;
+  const adm=isAdmin(c), st=chainStatus(c);
+  if(kind==="game")  return adm ? true : (!st.game && st.three);
+  if(kind==="chest") return !st.chest && st.game;
+  if(kind==="bonus") return !st.bonus && st.superT;
+  return false;
+}
+function chainHtml(c){
+  c=c||S.child; const st=chainStatus(c);
+  const steps=[
+    {k:"dispatch",t:"分发任务",ok:st.dispatch,act:"go",v:"word",hint:st.dispatch?"今日词已做完":"先做新词与复习"},
+    {k:"three",t:"三件事",ok:st.three,act:"go",v:"today",hint:st.three?"已打卡":"背词/开口/读写"},
+    {k:"game",t:"闯关",ok:st.game,act:"go-game",hint:st.game?"今天已通关":"通关后宝箱开门"},
+    {k:"chest",t:"宝箱",ok:st.chest,act:"chest-open",hint:st.chest?"今日已开":"每天一次"},
+    {k:"bonus",t:"隐藏重奖",ok:st.bonus,act:"day-surprise",hint:st.bonus?"今日已领":"全对又快才掉"}
+  ];
+  return `<div class="card chainCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <h3 style="margin:0"><span class="dot" style="background:var(--warn)"></span>每日任务链 · 第 ${autoDayNo(c)} 天</h3>
+      <span class="pill" style="white-space:nowrap">${steps.filter(x=>x.ok).length}/5 完成</span>
+    </div>
+    <div class="chainSteps">${steps.map((x,i)=>`
+      <button class="chainStep ${x.ok?"ok":""}" data-act="${x.act}" ${x.v?('data-v="'+x.v+'"'):''} ${(x.k==="bonus"&&!st.superT&&!st.bonus)?"disabled":""}>
+        <span class="chainNo">${x.ok?"✓":(i+1)}</span><b>${x.t}</b><small>${esc(x.hint)}</small>
+      </button>`).join("")}</div>
+    <div class="sub" style="margin-top:8px">前四环按序解锁、每天各一次；隐藏重奖是加奖，不影响主线。今日应发新词 ${dispatchNeed(c)} 个。</div>
+  </div>`;
+}
 /* 到期词排序：错次多的优先；错次相同按到期日从早到晚（逾期久的优先） */
 function dueSort(a,b){
   const ra=recOf(a)||{}, rb=recOf(b)||{};
@@ -1315,8 +1403,8 @@ function rwDoneToday(c){ c=c||S.child; const s=sessionOf(today(),c); return Math
 function dayLogC(c,f){ try{ const m=(DB[c].log||{})[today()]||{}; return m[f]||0; }catch(e){ return 0; } }
 /* 修复P0-3：完成口径以"新学词数(n)"或"完成轮次(qd)"为准，qc 含复习词不再单独达标 */
 function wordDoneToday(c){
-  c=c||S.child; const s=sessionOf(today(),c);
-  return (s.qd||0)>0 || (s.n||0)>=wordQuota(c);
+  c=c||S.child;
+  return dispatchDone(c);   /* v35：与自动分发统一口径，跑完一轮但没学够新词不再算完成 */
 }
 
 /* ==================== 教材音源：英音 ==================== */
@@ -3613,8 +3701,9 @@ const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }cat
           <div class="sub" style="margin-top:2px">按记忆节点每天派 6 个新词，到期词按错次和逾期排序。不用选册，按下面的清单做就行。</div></div>
         <button class="btn ghost sm" data-act="go" data-v="word">看今天的任务 →</button>
       </div>
-      <div class="sub" style="margin-top:6px">新词 ${s.n||0}/${AUTO_NEW_N} · 待复习 ${due} · 已学 ${autoProgress(c).learned}/${WORDS.length} 词</div>
+      <div class="sub" style="margin-top:6px">新词 ${s.n||0}/${dispatchNeed(c)} · 待复习 ${due} · 已学 ${autoProgress(c).learned}/${WORDS.length} 词</div>
     </div>
+    ${chainHtml(c)}
     <div class="tiles">
       <div class="stat"><div class="n" style="color:var(--ok)">${st.mastered}</div><div class="l">已掌握</div></div>
       <button class="stat" data-act="go" data-v="due" style="border:0;font:inherit;cursor:pointer;width:100%"><div class="n" style="color:var(--warn)">${due}</div><div class="l">待复习 ›</div></button>
@@ -3877,6 +3966,8 @@ function render(){
       }
       if(f.every(Boolean) && !s2.done){
         patchSession(today(),S.child,{done:true, doneAuto:1, end:Date.now()});
+        markChain(S.child,"dispatch",{day:autoDayNo(),need:dispatchNeed()});
+        markChain(S.child,"three",{auto:true});
         setTimeout(()=>{ try{ celebrate(streakOf(S.child), true); }catch(e){}; try{ render(); }catch(e){} },120);
         LAST_PCT=p2; LAST_FLAGS=f; return;
       }
@@ -3970,7 +4061,7 @@ function dayPerf(c){
   if(mins!=null){ const r=mins/target; speedPts=r<=.6?20:r<=.8?16:r<=1?12:r<=1.4?6:2; }
   const score=Math.min(100,complete+accPts+speedPts);
   /* 修复P1-7：重奖口径与"完成"统一为 n/qd，避免 ok 含错词重练导致的口径漂移 */
-  const perfect=done && total>0 && (s.bad||0)===0 && ((s.n||0)>=wordQuota(c) || (s.qd||0)>0);
+  const perfect=done && total>0 && (s.bad||0)===0 && dispatchDone(c);
   const superT=done && perfect && fast;
   const greatT=done && acc!=null && acc>=90;
   const reward=(DB[c].dayReward||{})[today()]||null;
@@ -3987,7 +4078,7 @@ function dayScoreText(p){
 }
 function showDayReward(){
   const p=dayPerf();
-  if(!p.superT){ toast(p.done?("今天成绩 "+p.score+" 分，全对且用时 ≤"+Math.round(p.target*2/3)+" 分钟才会触发隐藏重奖"):"先做完三件事再来领重奖"); return; }
+  if(!rewardGate("bonus")){ toast(p.done?("今天成绩 "+p.score+" 分，全对且用时 ≤"+Math.round(p.target*2/3)+" 分钟才会触发隐藏重奖"):"先做完今日分发任务和三件事再来领重奖"); return; }
   if(dayRewardRec()){ toast("今天重奖已经领过啦"); return; }
   const c=S.child, cs=chestState();
   let kind="stars", emoji="⭐", label="+6 颗星", stars=6, idx=-1;
@@ -3999,12 +4090,13 @@ function showDayReward(){
     DB[c].chest=DB[c].chest||{}; DB[c].chest.coll=cs.coll.concat([idx]);
   } else if(roll<.72){
     kind="stars"; emoji="⭐"; label="+6 颗星"; stars=6;
-    DB[c].game=DB[c].game||{}; DB[c].game.stars=(Number(DB[c].game.stars)||0)+stars;
+    awardStars(c,stars,"bonus-stars");
   } else {
     kind="game"; emoji="🎮"; label="隐藏小游戏 · 幸运打地鼠";
   }
   DB[c].dayReward=DB[c].dayReward||{};
   DB[c].dayReward[today()]={claimed:true,kind,emoji,label,stars:kind==="stars"?stars:0,idx,at:Date.now(),done:kind!=="game"};
+  markChain(c,"bonus",{kind:kind,stars:kind==="stars"?stars:0,idx:idx});
   save(); try{ render(); }catch(e){}
   if(kind==="game") surpriseModal("🎮 隐藏小游戏", "今天又快又全对，额外奖励你 25 秒幸运打地鼠。<br>点中 8 只，最多再拿 6 颗星。", "马上开玩", "bonus-start");
   else surpriseModal("🎁 隐藏重奖", "今天又快又全对，这是额外掉落的惊喜。", "收下奖励", "modal-close", `<div class="cstk"><em>${emoji}</em><b>${esc(label)}</b></div>`);
@@ -4031,9 +4123,10 @@ function bonusStart(){
   const rec=dayRewardRec();
   if(!rec || rec.kind!=="game"){ toast("今天没有待玩的隐藏小游戏"); return; }
   if(rec.done){ toast("隐藏小游戏已经玩过啦"); return; }
-  bonusGame();
+  bonusGame(S.child);   /* v35：锁定中奖孩子，中途切换不串账 */
 }
-function bonusGame(){
+function bonusGame(owner){
+  owner=owner||S.child;
   closeModal();
   const GOAL=8, LIMIT=25;
   let pool=gamePool(12).filter(x=>x.w.indexOf(" ")<0);
@@ -4084,9 +4177,10 @@ function bonusGame(){
   const finish=()=>{
     if(over) return; over=true; if(tick) clearInterval(tick);
     const stars=hits>=GOAL?6:Math.max(2,Math.min(5,Math.floor(hits/2)));
-    const rec=dayRewardRec();
+    const rec=((DB[owner].dayReward||{})[today()])||null;
     if(rec){ rec.done=true; rec.stars=stars; rec.result=hits; }
-    DB[S.child].game=DB[S.child].game||{}; DB[S.child].game.stars=(Number(DB[S.child].game.stars)||0)+stars;
+    awardStars(owner,stars,"bonus-game",{hits:hits});
+    markChain(owner,"bonus",{kind:"game",stars:stars,result:hits});
     save(); gsfx("win"); closeModal(); try{ render(); }catch(e){}
     setTimeout(()=>{
       const m=document.createElement("div"); m.className="mask chestMask"; m.id="mask";
@@ -4287,13 +4381,12 @@ function chestState(){
   const c=(DB[S.child]||{}).chest||{};
   return {d:c.d||"", last:c.last||"", streak:Number(c.streak)||0, opens:Number(c.opens)||0, coll:Array.isArray(c.coll)?c.coll:[]};
 }
-function chestReady(){ return (isAdmin() || threeDoneToday()) && gameDoneToday() && chestState().d!==today(); }
+function chestReady(){ return rewardGate("chest"); }
 function chestStatusText(){
   const cs=chestState();
   if(cs.d===today()) return "今日已开 · 连续 "+cs.streak+" 天 · 贴纸 "+cs.coll.length+"/12";
-  /* 管理员与游戏门槛同步：豁免三件事，但仍需通关当天任意一关 */
-  if(!isAdmin() && !threeDoneToday()) return "先做完三件事，再通关今天的小游戏";
-  if(!gameDoneToday()) return isAdmin() ? "👑 管理员：通关任意一关就能开箱" : "再通关今天的小游戏，就能开箱";
+  /* v35：门槛文案统一由 rewardGate 决定 */
+  if(!gameDoneFor()) return isAdmin() ? "👑 管理员：通关任意一关就能开箱" : "再通关今天的小游戏，就能开箱";
   return "宝箱已就绪，点一下开";
 }
 function gameMapHtml(gs){
@@ -4351,8 +4444,7 @@ function chestConfetti(host,n){
   }
 }
 function chestModal(){
-  if(!isAdmin() && !threeDoneToday()){ toast("先做完今天三件事，宝箱才出现"); return; }
-  if(!gameDoneToday()){ toast(isAdmin()?"👑 管理员：通关任意一关就能开宝箱":"再通关今天的小游戏，就能开宝箱"); return; }
+  if(!rewardGate("chest")){ toast(chestDoneFor()?"今天的宝箱已经开过啦":(isAdmin()?"👑 管理员：通关任意一关就能开宝箱":"再通关今天的小游戏，就能开宝箱")); return; }
   closeModal();
   const cs=chestState();
   const opened=cs.d===today();
@@ -4379,6 +4471,8 @@ function chestModal(){
   const btn=mask.querySelector("#chestOpenBtn");
   if(btn) btn.addEventListener("click",()=>{
     btn.disabled=true; btn.textContent="开箱中…";
+    /* v35：同步占位锁，防止两个入口在 820ms 动画窗内各开一次 */
+    const owner=S.child; DB[owner].chest=DB[owner].chest||{}; DB[owner].chest.claiming=today(); save();
     const stage=mask.querySelector("#chestStage"), box=mask.querySelector("#chestBox"), hint=mask.querySelector("#chestHint");
     if(stage) stage.classList.add("opening");
     if(box) box.classList.remove("wob");
@@ -4386,7 +4480,8 @@ function chestModal(){
     const bp=box?gfxPt(mask,box):null; if(bp) gfxSpark(mask,bp.x,bp.y,"#FFC24B",30);
     setTimeout(()=>{
       const cs2=chestState();
-      const D=DB[S.child]||{};
+      if(cs2.d===today()){ toast("今天的宝箱已经开过啦"); return; }   /* 二次校验：只发一份 */
+      const D=DB[owner]||{};
       const coll=cs2.coll.slice();
       const unowned=CHEST_COLL.map((x,i)=>i).filter(i=>!coll.includes(i));
       let reward, streak=(cs2.last&&daysBetween(cs2.last,today())===1)?(cs2.streak+1):1;
@@ -4395,11 +4490,12 @@ function chestModal(){
         coll.push(idx); reward={type:"sticker",idx:idx};
       } else {
         const n=Math.random()<0.3?2:1;
-        D.game=D.game||{}; D.game.stars=(Number(D.game.stars)||0)+n; reward={type:"star",n:n};
+        awardStars(owner,n,"chest-star",{streak:streak}); reward={type:"star",n:n};
       }
       const bonus=(streak%3===0)?1:0;
-      if(bonus){ D.game=D.game||{}; D.game.stars=(Number(D.game.stars)||0)+bonus; }
+      if(bonus) awardStars(owner,bonus,"chest-streak",{streak:streak});
       D.chest={d:today(), last:today(), streak:streak, opens:cs2.opens+1, coll:coll};
+      markChain(owner,"chest",{kind:reward.type,idx:reward.idx||-1,stars:(reward.n||0)+bonus,streak:streak});
       save(); setTimeout(render,0);
       if(stage){ stage.classList.remove("opening"); stage.classList.add("burst"); }
       if(box){ box.textContent="🎉"; }
@@ -4468,9 +4564,8 @@ function gameIntro(st,info,md,begin){
 function gameStart(mode, lvArg){
   const adm=isAdmin();
   window.__GAME_ACTIVE=true;   /* 游戏进行中：退出/点遮罩需要确认 */
-  /* 管理员不受"一天一关"和"先做三件事"限制，随时可玩 */
-  if(!adm && gameDoneToday()){ toast("今天已经闯过一关了，明天再来"); return; }
-  if(!adm && !threeDoneToday()){ toast("先做完今天三件事，小游戏就开门"); return; }
+  /* v35：统一门槛。管理员豁免，随时可自由练习 */
+  if(!rewardGate("game")){ toast(gameDoneToday()?"今天已经闯过一关了，明天再来":"先做完今日分发任务和三件事，小游戏就开门"); return; }
   const st=gameState();
   if(adm && lvArg){ const pick=Math.min(5,Math.max(1,Number(lvArg)||1)); st.lv=pick; st.adminPick=pick; }
   const lv=st.lv, info=gameLvInfo(lv);
@@ -4872,8 +4967,11 @@ function gameWin(st,info,md,rounds,mistakes,correct){
   const c=S.child, D=DB[c]||{};
   const prevBest=Number(st.best[st.lv]||0);
   const best=Object.assign({},st.best); best[st.lv]=Math.max(best[st.lv]||0,stars);
-  /* 管理员自由练习：只记星星和成绩，不推进原本的每日关卡进度 */
-  D.game={d:today(), lv:adm?keepLv:nextLv, stars:st.stars+stars, best:best, plays:st.plays+1, times:st.times+1, mode:md.k, last:rounds};
+  /* v35：先保留当前星数，再统一发星（避免开局快照覆盖同日宝箱/重奖的星） */
+  const starsNow=Number((D.game||{}).stars)||0;
+  D.game={d:today(), lv:adm?keepLv:nextLv, stars:starsNow, best:best, plays:st.plays+1, times:st.times+1, mode:md.k, last:rounds};
+  awardStars(c,stars,"game-win",{lv:st.lv,mode:md.k,admin:adm});
+  markChain(c,"game",{lv:st.lv,stars:stars,mode:md.k,admin:adm});
   save();
   gsfx("win");
   const mask=document.getElementById("mask");
@@ -5520,6 +5618,8 @@ document.addEventListener("click", async (e)=>{
       toast("还差 "+miss+"，做完再打卡"); return;
     }
     patchSession(today(), S.child, {done:true, end:Date.now()});
+    markChain(S.child,"dispatch",{day:autoDayNo(),need:dispatchNeed()});
+    markChain(S.child,"three",{auto:false});
     const before=(DB[S.child].cele&&DB[S.child].cele.d)||"";
     render();
     if(!before || before!==today()){ DB[S.child].cele={d:today()}; save(); celebrate(streakOf(S.child)); }
