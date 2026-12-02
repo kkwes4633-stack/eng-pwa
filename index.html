@@ -2329,17 +2329,6 @@ function vWordList(){
     .sort((a,b)=>b.n-a.n || String(a.x.w).localeCompare(String(b.x.w)));
   const hTot=hlist.reduce((a,o)=>a+o.n,0);
   const hMax=hlist.reduce((a,o)=>Math.max(a,o.n),0);
-  const hGone=hlist.filter(o=>{ const r=recOf(o.x); return !(r && (r.w||0)>0); }).length;
-  const hrows=hlist.slice(0,150).map(o=>{
-    const r=recOf(o.x);
-    const inList=r && (r.w||0)>0;
-    const st=inList?"":"<span class=\"pill\" style=\"background:var(--soft)\">已不在错词本（重学清零或已毕业）</span>";
-    return `<div class="item">
-      <div style="flex:1;min-width:0"><b>${esc(o.x.w)}</b> <span class="sub">${esc(o.x.z)}</span><br>
-      <span class="pill" style="background:var(--soft)">${esc(o.x.s)}</span>
-      <span class="pill" style="background:${o.n>=3?"var(--warn);color:#fff":"var(--soft)"}">累计错 ${o.n} 次</span>${st}</div>
-    </div>`;
-  }).join("");
   const rows=list.slice(0,150).map(x=>{
     const r=recOf(x);
     const st=(r.r||0)>=MASTER_R?"已掌握":(r.l==="bad"?"待复习":"复习中·第 "+((r.r||0)+1)+" 轮");
@@ -2355,23 +2344,6 @@ function vWordList(){
       <button class="btn ghost sm" data-act="word-reset" data-k="${esc(x.k||x.w)}">重学</button>
     </div>`;
   }).join("");
-  const histCard=`
-  <div class="card">
-    <h3><span class="dot"></span>历史累计错误统计</h3>
-    <div class="sub" style="margin-top:8px">与错词本并列的<b>永久累计</b>口径：只要这个词曾经答错过，无论现在是否还在错词本（包括重学清零、掌握毕业），都会计入。其中 ${hGone} 个词已不在上面的错词本里，只出现在这里。</div>
-    <div class="tiles" style="margin-top:12px">
-      <div class="stat"><div class="n">${hlist.length}</div><div class="l">历史错词数</div></div>
-      <div class="stat"><div class="n" style="color:var(--warn)">${hTot}</div><div class="l">累计错误总次数</div></div>
-      <div class="stat"><div class="n">${hMax}</div><div class="l">最高 1 词错</div></div>
-    </div>
-    ${hlist.length?`
-    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-      <button class="btn pri sm" data-act="hist-export">导出统计 CSV</button>
-    </div>
-    <div class="sub" style="margin-top:8px">按累计错次降序列出，最多显示 150 个，导出包含全部。</div>`:""}
-  </div>
-  ${hlist.length?`<div class="card">${hrows}</div>`
-    :`<div class="card"><div class="empty" style="padding:18px 0"><span class="sub">暂无历史错误记录 —— 答错第一个单词后，这里会开始累计。</span></div></div>`}`;
   return `
   <div class="card">
     <h3><span class="dot" style="background:var(--warn)"></span>错词本</h3>
@@ -2382,7 +2354,11 @@ function vWordList(){
       <div class="stat"><div class="n">${nBad}</div><div class="l">待复习</div></div>
       <div class="stat"><div class="n">${nToday}</div><div class="l">今天答错</div></div>
       <div class="stat"><div class="n" style="color:var(--ok)">${nMas}</div><div class="l">已掌握</div></div>
+      <div class="stat"><div class="n">${hlist.length}</div><div class="l">历史错词</div></div>
+      <div class="stat"><div class="n" style="color:var(--warn)">${hTot}</div><div class="l">累计错次</div></div>
+      <div class="stat"><div class="n">${hMax}</div><div class="l">最高1词错</div></div>
     </div>
+    ${hlist.length?`<div class="sub" style="margin-top:8px">历史统计为<b>永久累计</b>（含已重学清零、已毕业的词）。<button class="btn ghost sm" style="margin-left:6px" data-act="hist-export">导出历史统计</button></div>`:""}
     ${wrong.length?`
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
       <input class="inp" id="wordSearch" style="flex:1;min-width:160px" placeholder="在错词里搜单词或中文…" value="${esc(S.wordQ||"")}">
@@ -2397,8 +2373,7 @@ function vWordList(){
       <div style="font-size:34px;margin-bottom:8px">🎉</div>
       <b>还没有错词 —— 到目前全部一次答对，太棒了！</b><br>
       <span class="sub">以后答错的词会自动记到这里：所属单元、错误次数、错因都能看到，方便重点复习。</span>
-    </div></div>`}
-  ${histCard}`;
+    </div></div>`}`;
 }
 function buildScreen(){
   /* 自动分发：体检池取全部未学词，不随查词页的册次筛选变化 */
