@@ -176,6 +176,8 @@ details.more summary{cursor:pointer;padding:13px 0;font-weight:700;font-size:14p
 details.more summary::-webkit-details-marker{display:none}
 details.more[open]{padding-bottom:14px}
 details.more .body{border-top:1px solid var(--line);padding-top:12px}
+details.histfold summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;font-weight:700;padding:2px 0}
+details.histfold summary::-webkit-details-marker{display:none}
 
 /* 单词卡 */
 .qbox{background:var(--card);border-radius:var(--rad2);padding:22px 18px;margin-top:14px;box-shadow:0 2px 10px rgba(27,39,51,.08)}
@@ -2359,6 +2361,18 @@ function vWordList(){
       <div class="stat"><div class="n">${hMax}</div><div class="l">最高1词错</div></div>
     </div>
     ${hlist.length?`<div class="sub" style="margin-top:8px">历史统计为<b>永久累计</b>（含已重学清零、已毕业的词）。<button class="btn ghost sm" style="margin-left:6px" data-act="hist-export">📤 导出历史统计</button></div>`:""}
+    ${hlist.length?`<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+      <details class="histfold" id="histBox" ontoggle="this.querySelector('summary .sub').textContent=this.open?'收起':'点开'">
+        <summary><span>错得最多的词 · 终身排行</span><span class="sub">点开</span></summary>
+        <div class="sub" style="margin:8px 0 2px">从第一次用到现在，答错一次记一次；点「重学」清掉进度，这里也只增不减。标红是错过 3 次以上的难词。</div>
+        ${hlist.map((o,i)=>`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)">
+          <span class="sub" style="width:20px;text-align:right;flex:none">${i+1}</span>
+          <div style="flex:1;min-width:0"><b>${esc(o.x.w)}</b> <span class="sub">${esc(o.x.z)}</span></div>
+          <span class="pill" style="flex:none;background:${o.n>=3?"var(--warn);color:#fff":"var(--soft)"}">错 ${o.n} 次</span>
+          <button class="btn ghost sm" data-act="say" data-t="${esc(o.x.w)}">🔊</button>
+        </div>`).join("")}
+      </details>
+    </div>`:""}
     ${wrong.length?`
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
       <input class="inp" id="wordSearch" style="flex:1;min-width:160px" placeholder="在错词里搜单词或中文…" value="${esc(S.wordQ||"")}">
