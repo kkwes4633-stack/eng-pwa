@@ -1921,7 +1921,7 @@ let S={child:(function(){
   try{ const v=localStorage.getItem(LASTKID); if(v && CFG[v]) return v; }catch(e){}
   return (DB.kids[0]||{id:"A"}).id;
 })(),
-        view:(function(){ try{ const v=new URLSearchParams(location.search).get("view"); if(["today","word","wordlist","speak","rw","screen","listen","read","write","due","road","plan","board"].indexOf(v)>=0) return v; }catch(e){} return "today"; })(),
+        view:(function(){ try{ const v=new URLSearchParams(location.search).get("view"); if(["today","word","wordlist","speak","rw","screen","listen","read","write","due","road","plan","board","week"].indexOf(v)>=0) return v; }catch(e){} return "today"; })(),
         scope:"all", wordQ:"", hideText:false, mo:0, slow:true,
         talkSel:null, playRate:1, voiceRate:0.88, btnSize:1.2};
 function switchToChild(id){
@@ -3904,7 +3904,13 @@ const lastB=(()=>{ try{ return localStorage.getItem("eng_last_backup")||""; }cat
     }).join("")}
   </div>`;})():""}
 
-  <details class="more" id="moreBox" ${S.more?"open":""} onclick="S.more=this.open">
+    <div class="card">
+    <h3><span class="dot" style="background:var(--ok)"></span>本周周报</h3>
+    <div class="sub" style="margin-bottom:10px">这周做了几天、哪天断了、错了哪些词，一页看完，能直接发微信。</div>
+    <button class="btn ghost wide" data-act="go" data-v="week">看这周的周报</button>
+  </div>
+
+<details class="more" id="moreBox" ${S.more?"open":""} onclick="S.more=this.open">
     <summary><span>家长设置 · 孩子与备份</span><span class="sub">${S.more?"收起":"展开"}</span></summary>
     <div class="body">
       <h4 class="sc">孩子（每个孩子进度分开算）</h4>
@@ -3995,6 +4001,148 @@ function viewDoneTip(){
     return `<div class="doneBanner"><span style="font-size:22px">✅</span><div style="flex:1"><b>${esc(txt)}</b><div class="sub" style="margin-top:2px">今天已自动打卡，想加练也随你。</div></div><button class="btn ghost sm" data-act="go" data-v="today">回今日</button></div>`;
   }catch(e){ return ""; }
 }
+/* ==================== 家长周报 ==================== */
+function weekStartOf(){ const t=today(); const d=new Date(t+"T00:00:00"); const wd=(d.getDay()+6)%7; return addDays(t,-wd); }
+function weekDaysOf(){ const s0=weekStartOf(); return [0,1,2,3,4,5,6].map(i=>addDays(s0,i)); }
+function mdText(d){ return Number(d.slice(5,7))+"月"+Number(d.slice(8,10))+"日"; }
+function weekBlockOf(s){
+  if(!s) return "";
+  const a=[];
+  const nw=(s.r||0)+(s.n||0);
+  if(nw>0) a.push("背单词 "+nw+" 个");
+  if((s.sp||0)>0) a.push("开口 "+(s.sp||0)+" 句");
+  const rw=(s.rd||0)+(s.wr||0);
+  if(rw>0) a.push("读写 "+rw+" 项");
+  if(((s.tp||0)+(s.rt||0))>0) a.push("话题复述 "+((s.tp||0)+(s.rt||0))+" 次");
+  return a.join(" · ");
+}
+function weekDataOf(c){
+  const days=weekDaysOf(), sess=DB[c].sess||{}, t=today();
+  const names=["一","二","三","四","五","六","日"];
+  const rows=days.map((d,i)=>{
+    const s=sess[d]||null;
+    const active=!!(s && (s.done||s.n||s.r||s.ok||s.bad||s.sp||s.rd||s.wr||s.tp||s.rt));
+    let state="miss";
+    if(s && s.done) state="done";
+    else if(active) state="part";
+    else if(d>t) state="future";
+    else if(d===t) state="today";
+    return {d, i, s, active, state, label:names[i], day:String(Number(d.slice(8)))};
+  });
+  const badWords=WORDS.filter(x=>{
+    const r=recOfC(c,x);
+    return r && r.l==="bad" && r.last && r.last>=days[0] && r.last<=days[6];
+  });
+  const freshWords=WORDS.filter(x=>{
+    const r=recOfC(c,x);
+    return r && r.last && r.last>=days[0] && r.last<=days[6];
+  });
+  const doneDays=rows.filter(r=>r.state==="done").length;
+  const missDays=rows.filter(r=>r.state==="miss").length;
+  let ok=0, bad=0;
+  rows.forEach(r=>{ ok+=(r.s&&r.s.ok)||0; bad+=(r.s&&r.s.bad)||0; });
+  return {rows, badWords, freshWords, doneDays, missDays, ok, bad, days};
+}
+function weekVerdict(wd){
+  if(wd.doneDays===7) return "七天全打卡，这周没有断过。";
+  if(wd.doneDays>=5) return "这周打了 "+wd.doneDays+" 天，基本稳住了。";
+  if(wd.doneDays>=3) return "这周打了 "+wd.doneDays+" 天，中间断过，下周争取连着来。";
+  if(wd.doneDays>=1) return "这周只打了 "+wd.doneDays+" 天，先别加量，把\"每天开一次\"稳住。";
+  return "这周还没打过卡。先不用管学多少，先做到每天打开一次。";
+}
+function vWeek(c){
+  c=c||S.child;
+  const wd=weekDataOf(c), st=statsOf(c);
+  const d0=wd.days[0], d1=wd.days[6];
+  const cell=(r)=>{
+    let bg="var(--card)", bd="var(--line)", fg="var(--muted)", mark="·";
+    if(r.state==="done"){ bg="var(--tint-ok)"; bd="var(--ok)"; fg="var(--okink)"; mark="✓"; }
+    else if(r.state==="part"){ bg="var(--tint-warn)"; bd="var(--warn)"; fg="var(--warn)"; mark="半"; }
+    else if(r.state==="miss"){ bg="var(--tint-bad)"; bd="var(--line)"; fg="var(--badink)"; mark="没做"; }
+    else if(r.state==="today"){ bg="var(--soft)"; bd="var(--pri)"; fg="var(--pri)"; mark="今天"; }
+    else { mark=""; }
+    return `<div style="text-align:center;border:1px solid ${bd};background:${bg};border-radius:10px;padding:7px 2px">
+      <div style="font-size:11px;color:var(--muted)">${r.label}</div>
+      <div style="font-size:15px;font-weight:700;color:var(--ink);line-height:1.4">${r.day}</div>
+      <div style="font-size:10px;color:${fg};line-height:1.3">${mark}</div>
+    </div>`;
+  };
+  const detail=wd.rows.filter(r=>r.active).map(r=>{
+    return `<div style="display:flex;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)">
+      <span style="color:var(--muted);font-size:13px;min-width:52px">周${r.label}</span>
+      <span style="font-size:13.5px;color:var(--ink);flex:1">${esc(weekBlockOf(r.s))||"打开过"}</span>
+      <span style="font-size:12px;color:var(--muted)">${r.s&&r.s.done?"已打卡":"没打卡"}</span>
+    </div>`;
+  }).join("") || `<div class="sub">这周还没有记录。</div>`;
+  const badList=wd.badWords.slice(0,10).map(x=>
+    `<span style="display:inline-block;margin:0 6px 6px 0;padding:3px 9px;border-radius:999px;background:var(--badbg);color:var(--badink);font-size:13px">${esc(x.w)}<span style="opacity:.65;font-size:11px"> ${esc(x.z||"")}</span></span>`
+  ).join("") || `<div class="sub">这周没有新错的词。</div>`;
+  const okRate=(wd.ok+wd.bad)>0?Math.round(wd.ok*100/(wd.ok+wd.bad)):0;
+
+  return `
+  <div class="card hero">
+    <div class="heroTop"><div class="heroIn"><div style="flex:1">
+      <div class="heroDate">${esc(mdText(d0))} — ${esc(mdText(d1))} · 家长看</div>
+      <div class="heroName">${esc(kidName(c))}，这周打卡 ${wd.doneDays} 天</div>
+      <div class="heroTip">${esc(weekVerdict(wd))}</div>
+      <div class="chips">
+        <span class="chip ${streakOf(c)>0?"on":""}">连续 ${streakOf(c)} 天</span>
+        <span class="chip">累计掌握 ${st.mastered} 词</span>
+        <span class="chip">没做 ${wd.missDays} 天</span>
+        <span class="chip">正确率 ${okRate}%</span>
+      </div>
+    </div></div></div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot"></span>这一周，哪天做了</h3>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:6px 0 10px">
+      ${wd.rows.map(cell).join("")}
+    </div>
+    <div class="sub">绿=做完并打卡 · 黄=开了但没打卡 · 红=没打开</div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--pri)"></span>每天做了什么</h3>
+    ${detail}
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--warn)"></span>这周错的词 ${wd.badWords.length} 个</h3>
+    <div style="margin-top:6px">${badList}</div>
+    <div class="sub">这些词第二天会先出现在背单词里，多过两轮就退出了。</div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--ok)"></span>发给家长</h3>
+    <div class="sub" style="margin-bottom:10px">点一下，会生成一段文字，可以直接发微信。</div>
+    <button class="btn pri wide" data-act="share-week">生成周报，发到微信</button>
+    <button class="btn ghost wide sm" style="margin-top:9px" data-act="go" data-v="today">回到今天</button>
+  </div>`;
+}
+function weekReportText(c){
+  const wd=weekDataOf(c), st=statsOf(c);
+  const L=[];
+  L.push("【"+kidName(c)+" 英语学习周报】"+mdText(wd.days[0])+" — "+mdText(wd.days[6]));
+  L.push("");
+  L.push("打卡 "+wd.doneDays+" 天（连着 "+streakOf(c)+" 天），没做 "+wd.missDays+" 天");
+  L.push("累计掌握 "+st.mastered+" 个词，正确率 "+((wd.ok+wd.bad)>0?Math.round(wd.ok*100/(wd.ok+wd.bad)):0)+"%");
+  L.push("");
+  L.push("每天做了什么：");
+  const det=wd.rows.filter(r=>r.active).map(r=>"  周"+r.label+"："+(weekBlockOf(r.s)||"打开过")+(r.s&&r.s.done?"（已打卡）":"（没打卡）"));
+  L.push(det.length?det.join("\n"):"  这周没有记录");
+  L.push("");
+  if(wd.badWords.length){
+    L.push("这周错的词（"+wd.badWords.length+" 个）：");
+    L.push("  "+wd.badWords.slice(0,20).map(x=>x.w).join("、"));
+  } else {
+    L.push("这周没有新错的词。");
+  }
+  L.push("");
+  L.push(weekVerdict(wd));
+  return L.join("\n");
+}
+
 function render(){
   document.documentElement.style.setProperty("--uiscale", String((Number(S.btnSize)||1.2)/1.2));
   /* 离开听写页就取消自动跳转，避免在别的页面被定时器带走 */
@@ -4011,6 +4159,7 @@ function render(){
   else if(S.view==="speak") v.innerHTML=viewDoneTip()+vSpeak();
   else if(S.view==="read") v.innerHTML=vRead();
   else if(S.view==="write") v.innerHTML=vWrite();
+  else if(S.view==="week") v.innerHTML=vWeek(S.child);
   else if(S.view==="plan") v.innerHTML=vNCE();
   else if(S.view==="road") v.innerHTML=vPlan();
   // 非"今日"页面：返回键放页首，跟着内容走，不再悬浮压字
@@ -5433,6 +5582,27 @@ document.addEventListener("click", async (e)=>{
     S.view = el.dataset.v;
     render();
     try{ window.scrollTo(0,0); const vy=document.getElementById("view"); if(vy) vy.scrollTop=0; }catch(e){}
+    return;
+  }
+  if(act==="share-week"){
+    const txt=weekReportText(S.child);
+    try{
+      if(navigator.share){ await navigator.share({title:"英语学习周报", text:txt}); return; }
+    }catch(e){ /* 用户取消或不支持，继续走复制 */ }
+    try{
+      await navigator.clipboard.writeText(txt);
+      toast("周报已复制，去微信粘贴给孩子家长");
+      return;
+    }catch(e){}
+    try{
+      const ta=document.createElement("textarea");
+      ta.value=txt;
+      ta.style.position="fixed"; ta.style.left="-9999px";
+      document.body.appendChild(ta); ta.select();
+      const okc=document.execCommand("copy");
+      document.body.removeChild(ta);
+      toast(okc?"周报已复制，去微信粘贴":"这台设备不支持自动复制，截个图发给家长也行");
+    }catch(e){ toast("这台设备不支持自动复制，截个图发给家长也行"); }
     return;
   }
   if(act==="go-game"){
