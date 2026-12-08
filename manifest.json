@@ -1,18 +1,31 @@
 {
   "id": "./",
-  "name": "英语学习台 · 馨馨和萌萌",
-  "short_name": "英语学习台",
-  "description": "人教版单词 + 艾宾浩斯曲线 + 开口说，数据存在本机。",
+  "name": "全科学习台 · 馨馨和萌萌",
+  "short_name": "全科学习台",
+  "description": "课本知识点（小学到高中 11 个学科）+ 人教版单词 + 艾宾浩斯曲线 + 开口说，数据存在本机。",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait",
-  "background_color": "#FBF7EE",
-  "theme_color": "#0F6FB8",
+  "background_color": "#f4f5f7",
+  "theme_color": "#f7faf9",
   "icons": [
-    { "src": "./icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "./icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    }
   ]
 }
